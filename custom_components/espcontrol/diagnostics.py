@@ -16,6 +16,8 @@ async def async_get_config_entry_diagnostics(
         return {"home_assistant": HA_VERSION, "entry_state": config_entry.state.value}
     runtime = config_entry.runtime_data
     protocol = config_entry.data.get(CONF_PROTOCOL)
+    catalog_status = getattr(runtime, "catalog_check_status", None)
+    checked_at = getattr(runtime, "catalog_checked_at", None)
     return {
         "home_assistant": HA_VERSION,
         "entry_state": config_entry.state.value,
@@ -29,5 +31,9 @@ async def async_get_config_entry_diagnostics(
             "available_sources": runtime.sources.available_sources,
         },
         # A running HA action alone does not establish panel-to-HA round-trip success.
-        "entity_search": {"panel_round_trip_verified": None},
+        "entity_search": {
+            "panel_round_trip_verified": catalog_status == "verified" if catalog_status else None,
+            "status": catalog_status,
+            "checked_at": checked_at.isoformat() if checked_at else None,
+        },
     }
