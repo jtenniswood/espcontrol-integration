@@ -6,8 +6,9 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 
-from .const import CONF_DEVICE_ID, CONF_HOST, CONF_WEB_PORT, DOMAIN, MIRROR_PLATFORMS
+from .const import CONF_DAILY_BACKUPS, CONF_DEVICE_ID, CONF_HOST, CONF_WEB_PORT, DOMAIN, MIRROR_PLATFORMS
 from .device import mac_from_entry, webserver_url
+from .inventory import async_register_inventory_actions
 from .legacy import LegacyCatalogAdapter
 from .migrations import async_migrate_entry  # noqa: F401 -- HA lifecycle entry point
 from .runtime import EspControlRuntime, async_delete_native_link_issue
@@ -24,6 +25,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     hass.data[DOMAIN] = legacy
     legacy.async_setup()
     async_register_catalog_action(hass)
+    async_register_inventory_actions(hass)
     return True
 
 
@@ -51,6 +53,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: EspControlConfigEntry) -
     entry.async_on_unload(runtime.async_stop)
     await runtime.async_start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    if entry.options.get(CONF_DAILY_BACKUPS):
+        runtime.backup.async_schedule_daily()
     entry.async_on_unload(entry.add_update_listener(_async_update_entry))
     return True
 

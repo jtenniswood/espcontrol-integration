@@ -19,6 +19,28 @@
     "search_entities": {
       "name": "Search entities",
       "description": "Return matching Home Assistant entities to an approved EspControl display."
+    },
+    "verify_panel_backup": {
+      "name": "Verify panel backup",
+      "description": "Check a saved backup against the checksum recorded when it was downloaded.",
+      "fields": {
+        "device_id": {"name": "Panel", "description": "Select the EspControl panel."},
+        "date": {"name": "Backup date", "description": "Leave blank to check the most recent saved backup."}
+      }
+    },
+    "backup_panel_now": {
+      "name": "Back up panel now",
+      "description": "Save the panel configuration in Home Assistant.",
+      "fields": {
+        "device_id": {
+          "name": "Panel",
+          "description": "Select the EspControl panel."
+        }
+      }
+    },
+    "list_panels": {
+      "name": "List panels",
+      "description": "Show installed EspControl panels, connection status, firmware and last successful backup."
     }
   },
   "config": {
@@ -42,6 +64,32 @@
       "unsupported_protocol": "This display uses an unsupported protocol version.",
       "missing_device_id": "The display did not provide a stable device ID.",
       "invalid_device": "The display provided invalid discovery information."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Panel settings",
+        "description": "Daily backups keep the latest seven successful days in {folder} inside your Home Assistant configuration folder. For a protected panel, use its web sign-in. Leave the password blank to keep the saved password, or clear the username to remove the credentials.",
+        "data": {
+          "host": "Host",
+          "port": "Native API port",
+          "web_port": "Web port",
+          "daily_backups": "Save a daily panel backup",
+          "backup_username": "Panel web username",
+          "backup_password": "Panel web password"
+        }
+      }
+    },
+    "error": {
+      "missing_password": "Enter the password for this panel web username."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "last_panel_backup": {
+        "name": "Last panel backup"
+      }
     }
   }
 }
