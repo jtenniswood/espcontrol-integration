@@ -23,6 +23,17 @@
           "description": "Select the EspControl panel."
         }
       }
+    },
+    "prepare_panel_binding_repair": {
+      "name": "Prepare panel binding repair",
+      "description": "Create a review link for changing one saved card binding.",
+      "fields": {
+        "device_id": {"name": "Panel", "description": "Select the EspControl panel."},
+        "card": {"name": "Card ID", "description": "The card number from the binding report."},
+        "field": {"name": "Binding field", "description": "Choose the field from the binding report."},
+        "entity_id": {"name": "Saved entity ID", "description": "The entity ID currently saved on the card."},
+        "replacement": {"name": "Replacement entity", "description": "Choose an enabled entity of the same type."}
+      }
     }
   },
   "config": {
