@@ -18,7 +18,7 @@ from .services import async_register_catalog_action
 
 type EspControlConfigEntry = ConfigEntry[EspControlRuntime]
 
-PLATFORMS = MIRROR_PLATFORMS
+PLATFORMS = (*MIRROR_PLATFORMS, "notify")
 
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
