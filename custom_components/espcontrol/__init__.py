@@ -10,7 +10,7 @@ from .const import CONF_DEVICE_ID, CONF_HOST, CONF_WEB_PORT, DOMAIN, MIRROR_PLAT
 from .device import mac_from_entry, webserver_url
 from .legacy import LegacyCatalogAdapter
 from .migrations import async_migrate_entry  # noqa: F401 -- HA lifecycle entry point
-from .runtime import EspControlRuntime
+from .runtime import EspControlRuntime, async_delete_native_link_issue
 from .services import async_register_catalog_action
 
 type EspControlConfigEntry = ConfigEntry[EspControlRuntime]
@@ -63,5 +63,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: EspControlConfigEntry) 
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: EspControlConfigEntry) -> None:
+    async_delete_native_link_issue(hass, entry.entry_id)
     if legacy := hass.data.get(DOMAIN):
         legacy.async_revoke(entry.data[CONF_DEVICE_ID])
