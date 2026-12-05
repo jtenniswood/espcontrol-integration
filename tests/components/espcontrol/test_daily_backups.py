@@ -1,8 +1,12 @@
 """Exercise panel exports through HA options, timers and a real HTTP client."""
 
+import asyncio
+from base64 import b64decode, b64encode
 from datetime import timedelta
 from hashlib import md5, sha256
 import json
+from struct import pack_into, unpack_from
+from threading import Event
 from urllib.request import parse_http_list, parse_keqv_list
 
 from aiohttp import web
@@ -53,6 +57,47 @@ def test_native_export_keeps_exact_bytes_and_rotates_only_this_panel(tmp_path, v
         assert paths[-1].read_bytes() == raw
 
 
+@pytest.mark.parametrize(("version", "fault"), [
+    (2, "profile"), (3, "profile"), (2, "record_count"), (3, "record_count"),
+    (2, "record_length"), (3, "record_length"), (2, "utf8"), (3, "utf8"),
+    (2, "duplicate_slot"), (3, "dangling_reference"), (3, "wrong_root"),
+])
+def test_complete_but_invalid_native_document_preserves_last_good_copy(tmp_path, version, fault):
+    path = tmp_path / "2026-12-01.json"
+    original = export(version)
+    backup._save_export(path, original, None)
+    record = json.loads(original)
+    native = record["native_config"]
+    payload = bytearray(b64decode(native["payload"]))
+    offset = 16
+    if fault == "profile":
+        payload[offset + 3] = ord("x")
+    elif fault == "utf8":
+        payload[offset + 3] = 0xFF
+    elif fault == "record_count":
+        pack_into("<H", payload, 12, unpack_from("<H", payload, 12)[0] + 1)
+    elif fault == "record_length":
+        pack_into("<H", payload, offset + 1, len(payload))
+    elif fault == "duplicate_slot":
+        offset += 3 + unpack_from("<H", payload, offset + 1)[0]
+        end = offset + 3 + unpack_from("<H", payload, offset + 1)[0]
+        payload.extend(payload[offset:end])
+        pack_into("<I", payload, 8, len(payload) - 16)
+        pack_into("<H", payload, 12, unpack_from("<H", payload, 12)[0] + 1)
+    else:
+        target_kind = 3 if fault == "dangling_reference" else 4
+        while payload[offset] != target_kind:
+            offset += 3 + unpack_from("<H", payload, offset + 1)[0]
+        pack_into("<H", payload, offset + 5, 0xFFFE if fault == "dangling_reference" else 0)
+    native["payload"] = b64encode(payload).decode()
+    damaged = json.dumps(record).encode()
+
+    with pytest.raises(backup.ExportError, match="Invalid native layout document"):
+        backup._save_export(path, damaged, None)
+    assert path.read_bytes() == original
+    assert backup._verify_export(path)["sha256"] == sha256(original).hexdigest()
+
+
 def test_checksum_survives_interrupted_same_day_replacement(tmp_path, monkeypatch):
     path = tmp_path / "2026-12-01.json"
     original, replacement = export(2), export(3)
@@ -77,6 +122,51 @@ def test_checksum_survives_interrupted_same_day_replacement(tmp_path, monkeypatc
     assert backup._verify_export(path)["document_version"] == 2
     path.write_bytes(replacement + b" ")
     assert backup._verify_export(path) == {"file": path.name, "status": "mismatch"}
+
+
+async def test_reloaded_backup_waits_for_cancelled_executors_archive_write(
+    hass, tmp_path, monkeypatch,
+):
+    hass.config.config_dir = str(tmp_path)
+    entry = panel_entry(hass)
+    original = backup.PanelBackup(hass, entry, "192.0.2.10", 80)
+    reloaded = backup.PanelBackup(hass, entry, "192.0.2.10", 80)
+    path = original.directory / "2026-12-01.json"
+    old, new = export(2), export(3)
+    staged = asyncio.Event()
+    ready = Event()
+    writes = []
+    loop = asyncio.get_running_loop()
+    write = backup.write_utf8_file_atomic
+
+    def interrupted(filename, content, **kwargs):
+        if filename == str(path):
+            if content == old:
+                loop.call_soon_threadsafe(staged.set)
+                assert ready.wait(5)
+            writes.append(content)
+        write(filename, content, **kwargs)
+
+    monkeypatch.setattr(backup, "write_utf8_file_atomic", interrupted)
+
+    async def publish_old():
+        await hass.async_add_executor_job(original._publish, path, old)
+
+    previous = asyncio.create_task(publish_old())
+    try:
+        await asyncio.wait_for(staged.wait(), 5)
+        previous.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await previous
+        # The original disk write is still paused after staging the checksum.
+        assert not reloaded._archive_lock.acquire(blocking=False)
+        replacement = hass.async_add_executor_job(reloaded._publish, path, new)
+    finally:
+        ready.set()
+    await replacement
+    assert writes == [old, new]
+    assert path.read_bytes() == new
+    assert (await reloaded.async_verify())["sha256"] == sha256(new).hexdigest()
 
 
 async def test_schedule_recovery_restart_and_disable(hass, tmp_path, freezer, socket_enabled, aiohttp_server):
@@ -167,7 +257,7 @@ async def test_digest_backup_and_credentials_flow(hass, tmp_path, socket_enabled
     assert entry.options["backup_password"] == "secret"
 
 
-@pytest.mark.parametrize("failure", ["redirect", "oversized", "incomplete"])
+@pytest.mark.parametrize("failure", ["redirect", "oversized", "incomplete", "disconnect"])
 async def test_failed_fetch_preserves_prior_backup(
     hass, tmp_path, socket_enabled, aiohttp_server, monkeypatch, failure
 ):
@@ -180,6 +270,12 @@ async def test_failed_fetch_preserves_prior_backup(
             raise web.HTTPFound("/elsewhere")
         if failure == "oversized":
             return web.Response(body=raw + b" ")
+        if failure == "disconnect":
+            response = web.StreamResponse(headers={"Content-Length": str(len(raw))})
+            await response.prepare(request)
+            await response.write(raw[:-1])
+            request.transport.close()
+            return response
         return web.Response(body=raw[:-1])
 
     app = web.Application()
