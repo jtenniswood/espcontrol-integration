@@ -13,9 +13,12 @@ from homeassistant.helpers import entity_registry as er
 from .catalog_model import EntityRecord, entity_matches_rule
 from .const import (
     DEFAULT_CATALOG_LIMIT,
+    DOMAIN,
     ENTITY_RULES,
     MAX_CATALOG_LIMIT,
 )
+from .mirror import mirror_unique_id
+from .runtime import EspControlRuntime
 
 
 def _entry_value(entry: Any, name: str, default: Any = None) -> Any:
@@ -56,7 +59,34 @@ def _capabilities(attributes: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(sorted(result))
 
 
+def _verified_mirror_source(
+    hass: HomeAssistant,
+    entry: er.RegistryEntry | None,
+    attributes: Mapping[str, Any],
+    registry: er.EntityRegistry,
+) -> str | None:
+    """Check registry ownership and the companion's stable native-source binding."""
+    if entry is None or _entry_value(entry, "platform") != DOMAIN:
+        return None
+    source_id = attributes.get("source_entity_id")
+    if not isinstance(source_id, str) or (source := registry.async_get(source_id)) is None:
+        return None
+    config_entry = hass.config_entries.async_get_entry(entry.config_entry_id)
+    runtime = getattr(config_entry, "runtime_data", None)
+    if (
+        config_entry is not None
+        and config_entry.domain == DOMAIN
+        and isinstance(runtime, EspControlRuntime)
+        and runtime.sources.sources.get(source.id) == source
+        and source.domain == entry.domain
+        and mirror_unique_id(config_entry, source) == entry.unique_id
+    ):
+        return source.entity_id
+    return None
+
+
 def _record_for_entity(
+    hass: HomeAssistant,
     entity_id: str,
     state: State | None,
     entry: Any,
@@ -104,6 +134,7 @@ def _record_for_entity(
         disabled=bool(_entry_value(entry, "disabled_by")),
         hidden=bool(_entry_value(entry, "hidden_by")),
         capabilities=_capabilities(attributes),
+        mirror_source_entity_id=_verified_mirror_source(hass, entry, attributes, entity_registry),
     )
 
 
@@ -149,6 +180,7 @@ def build_entity_catalog(
     required_capabilities = frozenset(capabilities)
     records: Iterable[EntityRecord] = (
         _record_for_entity(
+            hass,
             entity_id,
             states.get(entity_id),
             registered_entities.get(entity_id) or entity_registry.async_get(entity_id),
