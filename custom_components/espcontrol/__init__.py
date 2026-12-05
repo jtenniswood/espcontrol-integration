@@ -1,5 +1,6 @@
 """Home Assistant companion to ESPHome displays."""
 
+from functools import partial
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -15,6 +16,8 @@ from .legacy import LegacyCatalogAdapter
 from .migrations import async_migrate_entry  # noqa: F401 -- HA lifecycle entry point
 from .panel_actions import async_register_panel_actions
 from .runtime import EspControlRuntime, async_delete_native_link_issue
+from .reminders import async_register_reminders
+from .retained_reminders import REMINDER_CLEANUP, REMINDER_DISPATCH, RetainedReminderQueue, reminder_store
 from .services import async_register_catalog_action
 
 type EspControlConfigEntry = ConfigEntry[EspControlRuntime]
@@ -31,6 +34,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     async_register_inventory_actions(hass)
     async_register_binding_check(hass)
     async_register_panel_actions(hass)
+    async_register_reminders(hass)
     return True
 
 
@@ -60,6 +64,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: EspControlConfigEntry) -
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     if entry.options.get(CONF_DAILY_BACKUPS):
         runtime.backup.async_schedule_daily()
+    runtime.retained_reminders = RetainedReminderQueue(hass, entry, hass.data[REMINDER_DISPATCH])
+    await runtime.retained_reminders.async_start()
+    entry.async_on_unload(partial(hass.data[REMINDER_CLEANUP], entry.entry_id))
     entry.async_on_unload(entry.add_update_listener(_async_update_entry))
     return True
 
@@ -73,5 +80,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: EspControlConfigEntry) 
 
 async def async_remove_entry(hass: HomeAssistant, entry: EspControlConfigEntry) -> None:
     async_delete_native_link_issue(hass, entry.entry_id)
+    await reminder_store(hass, entry).async_remove()
     if legacy := hass.data.get(DOMAIN):
         legacy.async_revoke(entry.data[CONF_DEVICE_ID])

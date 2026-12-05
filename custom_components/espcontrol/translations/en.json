@@ -149,6 +149,34 @@
           "description": "Use the cursor returned by the previous request to list more folders."
         }
       }
+    },
+    "send_panel_reminder": {
+      "name": "Send panel reminder",
+      "description": "Send a tracked reminder to an EspControl panel.",
+      "fields": {
+        "device_id": {
+          "name": "Panel"
+        },
+        "message_key": {
+          "name": "Message key"
+        },
+        "message": {
+          "name": "Message"
+        },
+        "title": {
+          "name": "Title"
+        },
+        "expires_in": {
+          "name": "Expires in seconds"
+        },
+        "wake": {
+          "name": "Wake the display"
+        },
+        "retain": {
+          "name": "Keep until dismissed or expired",
+          "description": "Store this reminder in Home Assistant and resend it after the panel reconnects."
+        }
+      }
     }
   },
   "config": {

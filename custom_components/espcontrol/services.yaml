@@ -144,3 +144,35 @@ list_panel_pages:
           min: 0
           max: 1024
           mode: box
+
+send_panel_reminder:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: espcontrol
+    message_key:
+      required: true
+      selector:
+        text:
+    message:
+      required: true
+      selector:
+        text:
+          multiline: true
+    title:
+      selector:
+        text:
+    expires_in:
+      selector:
+        number:
+          min: 1
+          max: 3600
+          unit_of_measurement: s
+    wake:
+      selector:
+        boolean:
+    retain:
+      selector:
+        boolean:
