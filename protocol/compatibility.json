@@ -2,7 +2,7 @@
   "contract_version": "1.0.0",
   "home_assistant": [
     {"label": "minimum", "version": "2026.8.0", "requirements": "requirements-test-min.txt"},
-    {"label": "current", "version": "2026.9.3", "requirements": "requirements-test.txt"}
+    {"label": "current", "version": "2026.12.0", "requirements": "requirements-test.txt"}
   ],
   "firmware": [
     {
