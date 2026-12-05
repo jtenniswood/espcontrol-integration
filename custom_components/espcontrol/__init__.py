@@ -10,6 +10,7 @@ from .const import CONF_DEVICE_ID, CONF_HOST, CONF_WEB_PORT, DOMAIN, MIRROR_PLAT
 from .device import mac_from_entry, webserver_url
 from .legacy import LegacyCatalogAdapter
 from .migrations import async_migrate_entry  # noqa: F401 -- HA lifecycle entry point
+from .panel_actions import async_register_panel_actions
 from .runtime import EspControlRuntime
 from .services import async_register_catalog_action
 
@@ -24,6 +25,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     hass.data[DOMAIN] = legacy
     legacy.async_setup()
     async_register_catalog_action(hass)
+    async_register_panel_actions(hass)
     return True
 
 

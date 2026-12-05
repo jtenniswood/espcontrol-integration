@@ -33,3 +33,32 @@ search_entities:
       selector:
         number:
           min: 0
+open_subpage:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: espcontrol
+    label:
+      required: true
+      selector:
+        text:
+open_modal:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: espcontrol
+    entity_id:
+      required: true
+      selector:
+        entity:
+return_home:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: espcontrol
