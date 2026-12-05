@@ -1,8 +1,8 @@
-# Catalog contract 1.2.0
+# Catalog contract 1.3.0
 
 Generated from `protocol/catalog-v1.json`; edit the source and run `python3 scripts/generate_contract.py`.
 
-Wire version: 1. SHA-256: `087a0cc137241e4839f6efe9117020534c59304726fe392be33a4d1c4107d6ca`.
+Wire version: 1. SHA-256: `4084c1217e3ee584988b2c33937608cd1c4cb45821448baa3f22b62a6f318cfc`.
 
 ## Transport compatibility
 
@@ -30,6 +30,9 @@ Sort by case-folded friendly name, then exact entity ID. Cursor is an offset, no
 | disabled | boolean |
 | hidden | boolean |
 | capabilities | string[] |
+| mirror_source_entity_id | string (optional) |
+
+`mirror_source_entity_id` identifies the native ESPHome source only when EspControl has verified the mirror's registry identity and active panel binding. The value is only an entity ID. Ordinary entities and unverifiable mirrors omit the field.
 
 The optional native `field=panel_room` request uses `device_id` for the panel MAC. It returns the usual envelope with no entities and `panel_area` set to the exact area name or null. The native ESPHome device's assigned area takes precedence, with the EspControl device area as a fallback. An older integration omits `panel_area`; use all rooms in that case. Ordinary searches are unchanged.
 

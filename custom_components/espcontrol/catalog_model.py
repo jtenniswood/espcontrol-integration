@@ -26,6 +26,7 @@ class EntityRecord:
     disabled: bool
     hidden: bool
     capabilities: tuple[str, ...]
+    mirror_source_entity_id: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Return selection metadata without forwarding the live state value."""
@@ -44,6 +45,11 @@ class EntityRecord:
             "disabled": self.disabled,
             "hidden": self.hidden,
             "capabilities": list(self.capabilities),
+            **(
+                {"mirror_source_entity_id": self.mirror_source_entity_id}
+                if self.mirror_source_entity_id is not None
+                else {}
+            ),
         }
 
 

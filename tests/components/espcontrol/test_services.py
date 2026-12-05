@@ -4,11 +4,11 @@ import json
 
 import pytest
 import voluptuous as vol
-from homeassistant.helpers import area_registry as ar, device_registry as dr
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 from tests.ha_helpers import MockConfigEntry
 
-from test_mirror import MAC, add_native
+from test_mirror import MAC, add_native, add_source, copy_id, panel
 
 from custom_components.espcontrol.catalog_contract import METADATA_FIELDS, PANEL_AREAS_FIELD, PANEL_ROOM_FIELD
 
@@ -131,3 +131,32 @@ async def test_area_list_is_independent_of_entities_and_paginated(hass, catalog_
         "protocol_version": 1, "entities": [], "next_cursor": None, "areas": ["Office"],
     }
     assert (await catalog_action(field=PANEL_AREAS_FIELD, cursor=5))["areas"] == []
+
+
+async def test_catalog_reports_only_verified_mirror_lineage(hass, panel, catalog_action):
+    native = add_native(hass)
+    source = add_source(hass, native)
+    other = add_source(hass, add_native(hass, "22:33:44:55:66:77"), name="foreign")
+    for entry in (source, other):
+        hass.states.async_set(entry.entity_id, "21", {"friendly_name": "Temperature"})
+    await hass.async_block_till_done()
+    mirror = copy_id(hass, panel, source)
+    assert mirror
+    hass.states.async_set("sensor.fake_lineage", "21", {"source_entity_id": source.entity_id})
+
+    async def sources():
+        page = await catalog_action(field="sensor", limit=50)
+        return {item["entity_id"]: item.get("mirror_source_entity_id") for item in page["entities"]}
+
+    relationships = await sources()
+    assert relationships[mirror] == source.entity_id
+    assert relationships[source.entity_id] is None
+    assert relationships["sensor.fake_lineage"] is None
+
+    hass.states.async_set(mirror, "21", {"source_entity_id": other.entity_id})
+    assert (await sources())[mirror] is None
+
+    renamed = er.async_get(hass).async_update_entity(source.entity_id, new_entity_id="sensor.renamed")
+    hass.states.async_set(renamed.entity_id, "25")
+    await hass.async_block_till_done()
+    assert (await sources())[mirror] == renamed.entity_id
