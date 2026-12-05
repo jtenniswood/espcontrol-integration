@@ -5,7 +5,7 @@ from homeassistant.components.sensor import async_rounded_state
 from homeassistant.const import EntityCategory
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from tests.ha_helpers import MockConfigEntry
 
 from custom_components.espcontrol.const import DOMAIN
 from custom_components.espcontrol.mirror import mirror_unique_id

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from tests.ha_helpers import MockConfigEntry
 
 from custom_components.espcontrol.catalog_contract import METADATA_FIELDS
 

@@ -7,7 +7,7 @@ from ipaddress import IPv4Address
 from homeassistant.config_entries import SOURCE_ZEROCONF, ConfigEntryDisabler
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from tests.ha_helpers import MockConfigEntry
 
 from custom_components.espcontrol.const import DOMAIN
 

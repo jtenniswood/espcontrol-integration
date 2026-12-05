@@ -8,7 +8,7 @@ from unittest.mock import patch
 from homeassistant.config_entries import SOURCE_USER, SOURCE_ZEROCONF, ConfigEntryState
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from tests.ha_helpers import MockConfigEntry
 from test_config_flow import _discovery_info
 from test_mirror import add_native, add_source
 
