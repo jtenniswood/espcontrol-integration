@@ -13,6 +13,16 @@
     "search_entities": {
       "name": "Search entities",
       "description": "Return matching Home Assistant entities to an approved EspControl display."
+    },
+    "check_panel_bindings": {
+      "name": "Check panel bindings",
+      "description": "Check the Home Assistant entity references saved on a panel.",
+      "fields": {
+        "device_id": {
+          "name": "Panel",
+          "description": "Select the EspControl panel."
+        }
+      }
     }
   },
   "config": {
