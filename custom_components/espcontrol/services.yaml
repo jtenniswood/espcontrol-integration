@@ -33,3 +33,12 @@ search_entities:
       selector:
         number:
           min: 0
+backup_panel_now:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: espcontrol
+list_panels:
+  fields: {}

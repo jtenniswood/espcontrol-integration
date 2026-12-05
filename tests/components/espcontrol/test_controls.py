@@ -7,7 +7,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import Context
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
-from test_mirror import add_native, add_source, copy_id
+from test_mirror import add_native, add_source, copy_id, mirrored_entries
 from test_mirror import panel as panel  # noqa: PLC0414 -- pytest fixture re-export
 
 CASES = [
@@ -166,7 +166,7 @@ async def test_control_metadata_actions_and_renames(
     registry.async_update_entity(renamed.entity_id, disabled_by=None)
     await hass.async_block_till_done()
     assert copy_id(hass, panel, renamed) == mirror_id
-    assert len(er.async_entries_for_config_entry(registry, panel.entry_id)) == 1
+    assert len(mirrored_entries(registry, panel)) == 1
 
 
 @pytest.mark.parametrize(

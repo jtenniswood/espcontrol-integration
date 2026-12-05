@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
 
+from .backup import PanelBackup
 from .device import webserver_url
 from .tracker import NativeSourceTracker
 
@@ -25,6 +26,7 @@ class EspControlRuntime:
         self.web_available: bool | None = None
         self.web_auth_required = False
         self.identity: dict | None = None
+        self.backup = PanelBackup(hass, entry, host, web_port)
         self.sources = NativeSourceTracker(hass, entry, host, web_port)
         self._unsubscribe_probe = None
 
