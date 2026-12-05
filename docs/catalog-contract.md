@@ -1,8 +1,8 @@
-# Catalog contract 1.1.0
+# Catalog contract 1.2.0
 
 Generated from `protocol/catalog-v1.json`; edit the source and run `python3 scripts/generate_contract.py`.
 
-Wire version: 1. SHA-256: `49a07c96ffe8f38fb106e18f58ce2a0a4471f88e404839d3792b1806f0a1e2a4`.
+Wire version: 1. SHA-256: `087a0cc137241e4839f6efe9117020534c59304726fe392be33a4d1c4107d6ca`.
 
 ## Transport compatibility
 
@@ -32,6 +32,8 @@ Sort by case-folded friendly name, then exact entity ID. Cursor is an offset, no
 | capabilities | string[] |
 
 The optional native `field=panel_room` request uses `device_id` for the panel MAC. It returns the usual envelope with no entities and `panel_area` set to the exact area name or null. The native ESPHome device's assigned area takes precedence, with the EspControl device area as a fallback. An older integration omits `panel_area`; use all rooms in that case. Ordinary searches are unchanged.
+
+The optional native `field=panel_areas` request lists Home Assistant area names in case-folded order using the standard limit and offset cursor. The response contains an empty `entities` array and an `areas` array. Older versions omit `areas`. Names over the native area filter's UTF-8 byte limit are excluded.
 
 Raw states, arbitrary attributes, camera URLs and credentials are excluded.
 

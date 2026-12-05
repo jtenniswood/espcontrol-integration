@@ -10,7 +10,7 @@ from tests.ha_helpers import MockConfigEntry
 
 from test_mirror import MAC, add_native
 
-from custom_components.espcontrol.catalog_contract import METADATA_FIELDS, PANEL_ROOM_FIELD
+from custom_components.espcontrol.catalog_contract import METADATA_FIELDS, PANEL_AREAS_FIELD, PANEL_ROOM_FIELD
 
 
 @pytest.fixture
@@ -115,3 +115,19 @@ async def test_room_lookup_follows_live_device_assignment(hass, catalog_action):
     assert (await lookup())["panel_area"] == "Kitchen and dining"
     assert (await lookup("22:33:44:55:66:77"))["panel_area"] == "Office"
     assert (await lookup("invalid"))["panel_area"] is None
+
+
+async def test_area_list_is_independent_of_entities_and_paginated(hass, catalog_action):
+    areas = ar.async_get(hass)
+    for name in ("Office", "Kitchen", "bathroom", "é" * 61):
+        areas.async_get_or_create(name)
+    hass.states.async_set("light.private", "on")
+
+    assert await catalog_action(field=PANEL_AREAS_FIELD, limit=2) == {
+        "protocol_version": 1, "entities": [], "next_cursor": 2,
+        "areas": ["bathroom", "Kitchen"],
+    }
+    assert await catalog_action(field=PANEL_AREAS_FIELD, limit=2, cursor=2) == {
+        "protocol_version": 1, "entities": [], "next_cursor": None, "areas": ["Office"],
+    }
+    assert (await catalog_action(field=PANEL_AREAS_FIELD, cursor=5))["areas"] == []
