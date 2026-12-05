@@ -60,3 +60,13 @@ async def test_reminder_replaces_key_and_ignores_receipts_from_other_panels(hass
     await hass.async_block_till_done()
     assert statuses[-1]["delivery_id"] == third
     assert statuses[-1]["status"] == "timed_out"
+    fourth = await send()
+    hass.bus.async_fire("esphome.notification_expired", {
+        "device_id": native, "message_id": fourth,
+    })
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(seconds=36))
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done()
+    assert statuses[-1]["delivery_id"] == fourth
+    assert statuses[-1]["status"] == "expired"
