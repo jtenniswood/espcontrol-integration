@@ -13,6 +13,7 @@ def integration_environment(hass, enable_custom_integrations, real_http, real_pr
     with ExitStack() as stack:
         if not real_http:
             mock_component(hass, "http")
+            mock_component(hass, "repairs")  # Notify depends on Repairs and its HTTP views.
             stack.enter_context(
                 patch("custom_components.espcontrol.legacy.register_views")
             )

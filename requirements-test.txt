@@ -2,3 +2,5 @@
 # New plugin releases can pin a different HA release, including prereleases.
 homeassistant==2026.9.3
 pytest-homeassistant-custom-component==0.13.366
+# Use the native protocol library pinned by this Home Assistant release.
+aioesphomeapi==46.2.0
