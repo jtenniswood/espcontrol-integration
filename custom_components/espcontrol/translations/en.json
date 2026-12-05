@@ -93,6 +93,62 @@
           "description": "Select the EspControl panel."
         }
       }
+    },
+    "open_subpage": {
+      "name": "Open subpage",
+      "description": "Open an existing subpage by its card label.",
+      "fields": {
+        "device_id": {
+          "name": "Panel",
+          "description": "Select the EspControl panel."
+        },
+        "page_key": {
+          "name": "Exact page key",
+          "description": "Copy the key for a folder returned by List panel pages, or use the label field instead."
+        },
+        "label": {
+          "name": "Subpage label",
+          "description": "Label of the subpage card on this panel."
+        }
+      }
+    },
+    "open_modal": {
+      "name": "Open entity control",
+      "description": "Show an existing control without operating its entity.",
+      "fields": {
+        "device_id": {
+          "name": "Panel",
+          "description": "Select the EspControl panel."
+        },
+        "entity_id": {
+          "name": "Entity",
+          "description": "A Home Assistant entity with a supported card on this panel."
+        }
+      }
+    },
+    "return_home": {
+      "name": "Return home",
+      "description": "Return the panel to its home screen.",
+      "fields": {
+        "device_id": {
+          "name": "Panel",
+          "description": "Select the EspControl panel."
+        }
+      }
+    },
+    "list_panel_pages": {
+      "name": "List panel pages",
+      "description": "Return the saved folder paths and exact page keys for a panel.",
+      "fields": {
+        "device_id": {
+          "name": "Panel",
+          "description": "Select the EspControl panel."
+        },
+        "cursor": {
+          "name": "Next page cursor",
+          "description": "Use the cursor returned by the previous request to list more folders."
+        }
+      }
     }
   },
   "config": {

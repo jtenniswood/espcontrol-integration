@@ -98,3 +98,49 @@ test_entity_search:
       selector:
         device:
           integration: espcontrol
+
+open_subpage:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: espcontrol
+    label:
+      selector:
+        text:
+    page_key:
+      selector:
+        text:
+open_modal:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: espcontrol
+    entity_id:
+      required: true
+      selector:
+        entity:
+return_home:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: espcontrol
+
+list_panel_pages:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: espcontrol
+    cursor:
+      selector:
+        number:
+          min: 0
+          max: 1024
+          mode: box

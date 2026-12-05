@@ -13,6 +13,7 @@ from .device import mac_from_entry, webserver_url
 from .inventory import async_register_inventory_actions
 from .legacy import LegacyCatalogAdapter
 from .migrations import async_migrate_entry  # noqa: F401 -- HA lifecycle entry point
+from .panel_actions import async_register_panel_actions
 from .runtime import EspControlRuntime, async_delete_native_link_issue
 from .services import async_register_catalog_action
 
@@ -29,6 +30,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     async_register_catalog_action(hass, async_register_catalog_check(hass))
     async_register_inventory_actions(hass)
     async_register_binding_check(hass)
+    async_register_panel_actions(hass)
     return True
 
 
