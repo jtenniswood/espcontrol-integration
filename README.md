@@ -51,8 +51,9 @@ Enable a disabled source on the ESPHome device page to create its copy.
 Discovered address and web-port changes reload the display runtime. Options
 provide a manual address override; that override takes precedence over discovery.
 Both device Visit links update. The integration checks web reachability every
-60 seconds and reports it separately from the native source association and
-available source count. An offline display does not prevent setup.
+60 seconds. System Health counts password-protected configurators as reachable
+and reports how many require sign-in. Native source association and availability
+are reported separately. An offline display does not prevent setup.
 
 ## Upgrade and removal
 
