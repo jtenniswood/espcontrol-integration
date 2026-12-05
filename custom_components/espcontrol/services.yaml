@@ -53,3 +53,40 @@ verify_panel_backup:
     date:
       selector:
         date:
+
+check_panel_bindings:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: espcontrol
+prepare_panel_binding_repair:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: espcontrol
+    card:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 65534
+          mode: box
+    field:
+      required: true
+      selector:
+        select:
+          options:
+            - entity
+            - sensor
+    entity_id:
+      required: true
+      selector:
+        text:
+    replacement:
+      required: true
+      selector:
+        entity:

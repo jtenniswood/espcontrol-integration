@@ -6,6 +6,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 
+from .bindings import async_register_binding_check
 from .const import CONF_DAILY_BACKUPS, CONF_DEVICE_ID, CONF_HOST, CONF_WEB_PORT, DOMAIN, MIRROR_PLATFORMS
 from .device import mac_from_entry, webserver_url
 from .inventory import async_register_inventory_actions
@@ -26,6 +27,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     legacy.async_setup()
     async_register_catalog_action(hass)
     async_register_inventory_actions(hass)
+    async_register_binding_check(hass)
     return True
 
 

@@ -24,8 +24,14 @@
       "name": "Verify panel backup",
       "description": "Check a saved backup against the checksum recorded when it was downloaded.",
       "fields": {
-        "device_id": {"name": "Panel", "description": "Select the EspControl panel."},
-        "date": {"name": "Backup date", "description": "Leave blank to check the most recent saved backup."}
+        "device_id": {
+          "name": "Panel",
+          "description": "Select the EspControl panel."
+        },
+        "date": {
+          "name": "Backup date",
+          "description": "Leave blank to check the most recent saved backup."
+        }
       }
     },
     "backup_panel_now": {
@@ -41,6 +47,42 @@
     "list_panels": {
       "name": "List panels",
       "description": "Show installed EspControl panels, connection status, firmware and last successful backup."
+    },
+    "check_panel_bindings": {
+      "name": "Check panel bindings",
+      "description": "Check the Home Assistant entity references saved on a panel.",
+      "fields": {
+        "device_id": {
+          "name": "Panel",
+          "description": "Select the EspControl panel."
+        }
+      }
+    },
+    "prepare_panel_binding_repair": {
+      "name": "Prepare panel binding repair",
+      "description": "Create a review link for changing one saved card binding.",
+      "fields": {
+        "device_id": {
+          "name": "Panel",
+          "description": "Select the EspControl panel."
+        },
+        "card": {
+          "name": "Card ID",
+          "description": "The card number from the binding report."
+        },
+        "field": {
+          "name": "Binding field",
+          "description": "Choose the field from the binding report."
+        },
+        "entity_id": {
+          "name": "Saved entity ID",
+          "description": "The entity ID currently saved on the card."
+        },
+        "replacement": {
+          "name": "Replacement entity",
+          "description": "Choose an enabled entity of the same type."
+        }
+      }
     }
   },
   "config": {
