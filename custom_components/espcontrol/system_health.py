@@ -23,6 +23,9 @@ def async_register(
             "web_reachable_displays": sum(
                 runtime.web_available is True for runtime in runtimes
             ),
+            "web_auth_required_displays": sum(
+                runtime.web_auth_required for runtime in runtimes
+            ),
             "native_linked_displays": sum(
                 runtime.sources.device_id is not None for runtime in runtimes
             ),
