@@ -13,7 +13,8 @@ import voluptuous as vol
 
 from .const import DOMAIN
 from .device import ESPHOME_DOMAIN
-from .panel_actions import resolve_native_panel
+from .panel_actions import resolve_native_panel, resolve_panel_entry
+from .retained_reminders import FinishCallback, REMINDER_CLEANUP, REMINDER_DISPATCH
 
 DELIVERY_EVENT = "espcontrol_notification"
 MAX_PENDING = 64
@@ -45,8 +46,10 @@ def utf8_text(max_bytes: int, *, required: bool = False):
 class Delivery:
     device_id: str
     native_id: str
+    entry_id: str
     message_key: str
     context: Context
+    finished: FinishCallback | None = None
     cancel: Callable[[], None] | None = None
     ready: bool = False
     displayed: bool = False
@@ -57,6 +60,18 @@ class Delivery:
 def async_register_reminders(hass: HomeAssistant) -> None:
     """Track live receipts for messages sent by the advanced action."""
     deliveries: dict[str, Delivery] = {}
+
+    @callback
+    def remove(token: str) -> None:
+        delivery = deliveries.pop(token, None)
+        if delivery is not None and delivery.cancel is not None:
+            delivery.cancel()
+
+    @callback
+    def cleanup(entry_id: str) -> None:
+        for token, delivery in tuple(deliveries.items()):
+            if delivery.entry_id == entry_id:
+                remove(token)
 
     @callback
     def publish(token: str, delivery: Delivery, status: str) -> None:
@@ -72,15 +87,21 @@ def async_register_reminders(hass: HomeAssistant) -> None:
                 ):
                     publish(older, pending, "superseded")
         elif status != "sent":
-            deliveries.pop(token, None)
-            if delivery.cancel is not None:
-                delivery.cancel()
-        hass.bus.async_fire(DELIVERY_EVENT, {
-            "device_id": delivery.device_id,
-            "message_key": delivery.message_key,
-            "delivery_id": token,
-            "status": status,
-        }, context=delivery.context)
+            remove(token)
+
+        @callback
+        def report() -> None:
+            hass.bus.async_fire(DELIVERY_EVENT, {
+                "device_id": delivery.device_id,
+                "message_key": delivery.message_key,
+                "delivery_id": token,
+                "status": status,
+            }, context=delivery.context)
+
+        if status not in {"sent", "displayed"} and delivery.finished is not None:
+            delivery.finished(status, report)
+        else:
+            report()
 
     @callback
     def receipt(event: Event) -> None:
@@ -97,28 +118,32 @@ def async_register_reminders(hass: HomeAssistant) -> None:
     for event_type in NATIVE_EVENTS:
         hass.bus.async_listen(event_type, receipt)
 
-    async def send(call: ServiceCall) -> dict:
-        device_id = call.data["device_id"]
+    async def dispatch(data: dict, context: Context, finished: FinishCallback | None = None) -> dict:
+        device_id = data["device_id"]
         native_id, prefix = resolve_native_panel(hass, device_id)
         native_service = f"{prefix}_send_tracked_notification"
         if not hass.services.has_service(ESPHOME_DOMAIN, native_service):
             raise HomeAssistantError("This panel does not currently offer tracked notifications")
         if len(deliveries) >= MAX_PENDING:
             raise HomeAssistantError("Too many tracked notifications are waiting for a panel response")
-        delivery = Delivery(device_id, native_id, call.data["message_key"], call.context)
+        entry_id = resolve_panel_entry(hass, device_id).entry_id
+        delivery = Delivery(device_id, native_id, entry_id, data["message_key"], context, finished)
         token = uuid4().hex
         deliveries[token] = delivery
         try:
             async with asyncio.timeout(10):
                 await hass.services.async_call(
                     ESPHOME_DOMAIN, native_service,
-                    {"title": call.data["title"], "message": call.data["message"], "message_id": token,
-                     "timeout_sec": call.data["expires_in"], "wake": call.data["wake"]},
-                    blocking=True, context=call.context,
+                    {"title": data["title"], "message": data["message"], "message_id": token,
+                     "timeout_sec": data["expires_in"], "wake": data["wake"]},
+                    blocking=True, context=context,
                 )
         except (Exception, asyncio.CancelledError):
-            deliveries.pop(token, None)
+            remove(token)
             raise
+
+        if token not in deliveries:
+            raise HomeAssistantError("The panel was unloaded before the reminder could be tracked")
 
         @callback
         def timed_out(_now) -> None:
@@ -126,7 +151,7 @@ def async_register_reminders(hass: HomeAssistant) -> None:
 
         # The native expiry event takes precedence. This grace period leaves
         # room for the panel's transport and the HA event loop to deliver it.
-        delivery.cancel = async_call_later(hass, call.data["expires_in"] + 5, timed_out)
+        delivery.cancel = async_call_later(hass, data["expires_in"] + 5, timed_out)
         delivery.ready = True
         publish(token, delivery, "sent")
         for status in delivery.early:
@@ -134,6 +159,16 @@ def async_register_reminders(hass: HomeAssistant) -> None:
                 publish(token, delivery, status)
         delivery.early.clear()
         return {"delivery_id": token, "status": "sent"}
+
+    hass.data[REMINDER_DISPATCH] = dispatch
+    hass.data[REMINDER_CLEANUP] = cleanup
+
+    async def send(call: ServiceCall) -> dict:
+        if call.data["retain"]:
+            entry = resolve_panel_entry(hass, call.data["device_id"])
+            revision = await entry.runtime_data.retained_reminders.async_enqueue(dict(call.data))
+            return {"revision": revision, "status": "queued"}
+        return await dispatch(dict(call.data), call.context)
 
     hass.services.async_register(
         DOMAIN, "send_panel_reminder", send,
@@ -144,6 +179,7 @@ def async_register_reminders(hass: HomeAssistant) -> None:
             vol.Optional("title", default=""): utf8_text(96),
             vol.Optional("expires_in", default=60): vol.All(vol.Coerce(int), vol.Range(min=1, max=3600)),
             vol.Optional("wake", default=False): cv.boolean,
+            vol.Optional("retain", default=False): cv.boolean,
         }),
         supports_response=SupportsResponse.OPTIONAL,
     )
