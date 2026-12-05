@@ -8,7 +8,8 @@ import json
 import logging
 import re
 from pathlib import Path
-import struct
+from threading import Lock
+from weakref import WeakValueDictionary
 
 from aiohttp import ClientError, ClientTimeout, DigestAuthMiddleware
 from homeassistant.config_entries import ConfigEntry
@@ -18,15 +19,18 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 from homeassistant.util.file import WriteError, write_utf8_file_atomic
+from homeassistant.util.hass_dict import HassKey
 
 from .const import CONF_BACKUP_PASSWORD, CONF_BACKUP_USERNAME
 from .device import mac_from_entry, webserver_url
+from .native_backup_document import validate_native_backup
 
 _LOGGER = logging.getLogger(__name__)
 MAX_EXPORT_BYTES = 8 * 1024 * 1024
 KEEP_EXPORTS = 7
 DATED_EXPORT_PATTERN = "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].json"
 CHECKSUM_PATTERN = re.compile(r"[0-9a-f]{64}")
+_ARCHIVE_LOCKS: HassKey[WeakValueDictionary[str, Lock]] = HassKey("espcontrol_backup_archive_locks")
 
 
 class ExportError(ValueError):
@@ -130,14 +134,11 @@ def _save_export(path: Path, content: bytearray, mac: str | None) -> dict:
         or not isinstance(native.get("payload"), str)
     ):
         raise ExportError("Unsupported or incomplete export")
-    payload = base64.b64decode(native["payload"], validate=True)
-    if len(payload) < 16:
-        raise ExportError("Incomplete native layout")
-    magic, document_version, header_size, body_size = struct.unpack_from("<4sHHI", payload)
-    if (magic, document_version, header_size, body_size) != (
-        b"EPCF", version - 1, 16, len(payload) - 16
-    ) or not body_size:
-        raise ExportError("Invalid native layout header")
+    try:
+        payload = base64.b64decode(native["payload"], validate=True)
+        validate_native_backup(payload, version - 1, data["device"])
+    except ValueError:
+        raise ExportError("Invalid native layout document") from None
     identity = data.get("identity")
     if mac and isinstance(identity, dict) and "mac_suffix" in identity:
         if str(identity["mac_suffix"]).lower() != mac.replace(":", "")[-4:].lower():
@@ -168,6 +169,10 @@ class PanelBackup:
         self.signal = f"espcontrol_backup_{entry.entry_id}"
         self.last_backup: datetime | None = None
         self._lock = asyncio.Lock()
+        # A canceled HA task can leave its executor write running during an entry reload.
+        # Keep writes and verification serialized across both runtime instances.
+        locks = hass.data.setdefault(_ARCHIVE_LOCKS, WeakValueDictionary())
+        self._archive_lock = locks.setdefault(entry.entry_id, Lock())
 
     def _latest_timestamp(self) -> datetime | None:
         dated = sorted(self.directory.glob(DATED_EXPORT_PATTERN))
@@ -193,12 +198,17 @@ class PanelBackup:
             return await self.hass.async_add_executor_job(self._verify, day)
 
     def _verify(self, day: date | None) -> dict:
-        if day is not None:
-            return _verify_export(self.directory / f"{day.isoformat()}.json")
-        path = max(self.directory.glob(DATED_EXPORT_PATTERN), default=None)
-        if path is None:
-            raise ExportError("There are no saved panel backups")
-        return _verify_export(path)
+        with self._archive_lock:
+            if day is not None:
+                return _verify_export(self.directory / f"{day.isoformat()}.json")
+            path = max(self.directory.glob(DATED_EXPORT_PATTERN), default=None)
+            if path is None:
+                raise ExportError("There are no saved panel backups")
+            return _verify_export(path)
+
+    def _publish(self, path: Path, content: bytearray) -> dict:
+        with self._archive_lock:
+            return _save_export(path, content, mac_from_entry(self.entry))
 
     async def async_snapshot(self, *, force: bool = False) -> dict | None:
         """Download and validate a snapshot before atomically replacing today's file."""
@@ -221,7 +231,7 @@ class PanelBackup:
                         raise ExportError("Panel export exceeds size limit")
                     content.extend(chunk)
             saved = await self.hass.async_add_executor_job(
-                _save_export, path, content, mac_from_entry(self.entry),
+                self._publish, path, content,
             )
             await self._async_refresh()
             return saved
