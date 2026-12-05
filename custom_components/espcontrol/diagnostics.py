@@ -23,7 +23,7 @@ _PANEL_ACTIONS = {
     "return_home": ("navigate", "request_return_home"),
     "list_pages": ("list_panel_pages",),
     "open_page_by_key": ("request_open_page",),
-    "notify": ("send_notification",),
+    "notify": ("send_quiet_notification",),
     "tracked_reminder": ("send_tracked_notification",),
 }
 

@@ -48,7 +48,7 @@ async def test_diagnostics_report_only_actions_registered_to_the_linked_panel(ha
     async def action(_call):
         raise AssertionError("Diagnostics must not dispatch any panel action")
 
-    hass.services.async_register("esphome", "private_panel_one_send_notification", action)
+    hass.services.async_register("esphome", "private_panel_one_send_quiet_notification", action)
     hass.services.async_register("esphome", "private_panel_two_list_panel_pages", action)
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
     assert diagnostics["installed_firmware"] == {"panel": "v2.18.0", "esphome": "2026.12.0b3"}
