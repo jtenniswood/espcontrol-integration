@@ -26,6 +26,7 @@ async def test_binding_report_separates_missing_disabled_and_unavailable(
     response = {
         "version": 1,
         "generation": 7,
+        "page_paths": {"0": ["Home"], "2": ["Home", "Kitchen", "Heating"]},
         "references": [
             {"page": 0, "card": 1, "slot": 1, "field": "entity", "entity_id": old_id,
              "label": "Oven"},
@@ -75,6 +76,9 @@ async def test_binding_report_separates_missing_disabled_and_unavailable(
         "entity_id": old_id, "replacement": renamed.entity_id,
     }
     assert result["issues"][0]["label"] == "Oven"
+    assert result["issues"][0]["path"] == "Home → Oven"
+    assert result["issues"][1]["path"] == "Home → Kitchen → Heating → Card 1"
+    assert result["issues"][2]["path"] == "Clock bar → outside"
     assert result["issues"][2]["clock_item"] == "outside"
     async def prepare(replacement, field="entity"):
         return await hass.services.async_call(
@@ -93,6 +97,10 @@ async def test_binding_report_separates_missing_disabled_and_unavailable(
     with pytest.raises(HomeAssistantError, match="saved binding changed"):
         await prepare(renamed.entity_id, field="sensor")
     assert reads == ["GET", "GET", "GET"]
+    response["page_paths"] = {"0": [42], "2": ["Home", "x" * 129]}
+    assert all("path" not in item for item in (await check())["issues"][:2])
+    del response["page_paths"]
+    assert all("path" not in item for item in (await check())["issues"][:2])
     response["references"] = [{}]
     with pytest.raises(HomeAssistantError, match="invalid entity"):
         await check()
