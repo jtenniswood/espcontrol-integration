@@ -61,6 +61,18 @@ async def test_inventory_and_manual_backup_round_trip(
     assert saved["sha256"] == sha256(raw).hexdigest()
     path = tmp_path / "espcontrol_backups" / entry.entry_id / saved["file"]
     assert path.read_bytes() == raw
+    with pytest.raises(Unauthorized):
+        await call("verify_panel_backup", {"device_id": device.id}, Context(user_id="no-such-user"))
+    assert await call("verify_panel_backup", {"device_id": device.id}) == {
+        "file": saved["file"], "status": "verified", "format_version": 3,
+        "document_version": 2, "sha256": saved["sha256"],
+    }
+    assert await call("verify_panel_backup", {"device_id": device.id, "date": path.stem}) == {
+        "file": saved["file"], "status": "verified", "format_version": 3,
+        "document_version": 2, "sha256": saved["sha256"],
+    }
+    with pytest.raises(HomeAssistantError, match="No saved panel backup"):
+        await call("verify_panel_backup", {"device_id": device.id, "date": "2020-01-01"})
     failed = True
     with pytest.raises(HomeAssistantError, match="HTTP 503"):
         await call("backup_panel_now", {"device_id": device.id})
@@ -73,6 +85,8 @@ async def test_inventory_and_manual_backup_round_trip(
     assert await hass.config_entries.async_setup(second.entry_id)
     await hass.async_block_till_done()
     bedroom, record = (await call("list_panels"))["panels"]
+    with pytest.raises(HomeAssistantError, match="no saved panel backups"):
+        await call("verify_panel_backup", {"device_id": bedroom["device_id"]})
     assert bedroom["name"] == "Bedroom panel"
     assert bedroom["firmware"] is None
     assert bedroom["last_backup"] is None

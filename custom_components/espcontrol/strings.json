@@ -14,6 +14,14 @@
       "name": "Search entities",
       "description": "Return matching Home Assistant entities to an approved EspControl display."
     },
+    "verify_panel_backup": {
+      "name": "Verify panel backup",
+      "description": "Check a saved backup against the checksum recorded when it was downloaded.",
+      "fields": {
+        "device_id": {"name": "Panel", "description": "Select the EspControl panel."},
+        "date": {"name": "Backup date", "description": "Leave blank to check the most recent saved backup."}
+      }
+    },
     "backup_panel_now": {
       "name": "Back up panel now",
       "description": "Save the panel configuration in Home Assistant.",
