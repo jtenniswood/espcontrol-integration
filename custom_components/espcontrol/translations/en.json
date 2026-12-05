@@ -13,6 +13,16 @@
     "search_entities": {
       "name": "Search entities",
       "description": "Return matching Home Assistant entities to an approved EspControl display."
+    },
+    "test_entity_search": {
+      "name": "Test entity search",
+      "description": "Check whether this EspControl panel can search entities in this Home Assistant instance.",
+      "fields": {
+        "device_id": {
+          "name": "Panel",
+          "description": "Select the EspControl panel."
+        }
+      }
     }
   },
   "config": {

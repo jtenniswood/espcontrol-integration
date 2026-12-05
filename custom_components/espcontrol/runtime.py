@@ -23,6 +23,8 @@ class EspControlRuntime:
         self.web_port = web_port
         self.web_available: bool | None = None
         self.identity: dict | None = None
+        self.catalog_check_status: str | None = None
+        self.catalog_checked_at: datetime | None = None
         self.sources = NativeSourceTracker(hass, entry, host, web_port)
         self._unsubscribe_probe = None
 

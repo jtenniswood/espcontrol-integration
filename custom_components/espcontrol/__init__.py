@@ -7,6 +7,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 
 from .backup import start_daily_backups
+from .catalog_check import async_register_catalog_check
 from .const import CONF_DAILY_BACKUPS, CONF_DEVICE_ID, CONF_HOST, CONF_WEB_PORT, DOMAIN, MIRROR_PLATFORMS
 from .device import mac_from_entry, webserver_url
 from .legacy import LegacyCatalogAdapter
@@ -24,7 +25,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     legacy = LegacyCatalogAdapter(hass)
     hass.data[DOMAIN] = legacy
     legacy.async_setup()
-    async_register_catalog_action(hass)
+    async_register_catalog_action(hass, async_register_catalog_check(hass))
     return True
 
 

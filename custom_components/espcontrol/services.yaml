@@ -33,3 +33,10 @@ search_entities:
       selector:
         number:
           min: 0
+test_entity_search:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: espcontrol
