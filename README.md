@@ -54,6 +54,14 @@ Both device Visit links update. The integration checks web reachability every
 60 seconds and reports it separately from the native source association and
 available source count. An offline display does not prevent setup.
 
+## Daily panel backups
+
+Open **Settings → Devices & services → EspControl** in Home Assistant, choose **Configure** for a panel and enable **Save a daily panel backup**. For a password-protected panel, supply the web configurator's username and password. The panel must support `GET /api/v1/backup`.
+
+Home Assistant tries immediately, then checks hourly for the current local day's file, including after a restart. It keeps the last seven successful days in `espcontrol_backups/<config-entry-id>/YYYY-MM-DD.json` inside your Home Assistant configuration directory. The options dialog shows the exact folder. Copy a dated JSON file to your computer and import it through **System → Backup → Import** on a compatible panel. Keep exports private, as they may contain sensitive card settings.
+
+Failed exports leave earlier files intact. Check Home Assistant's logs for failures. Disabling backups or removing the integration leaves saved files available for recovery.
+
 ## Upgrade and removal
 
 Existing device IDs, mirror IDs, customizations, and history are retained. The

@@ -6,7 +6,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 
-from .const import CONF_DEVICE_ID, CONF_HOST, CONF_WEB_PORT, DOMAIN, MIRROR_PLATFORMS
+from .backup import start_daily_backups
+from .const import CONF_DAILY_BACKUPS, CONF_DEVICE_ID, CONF_HOST, CONF_WEB_PORT, DOMAIN, MIRROR_PLATFORMS
 from .device import mac_from_entry, webserver_url
 from .legacy import LegacyCatalogAdapter
 from .migrations import async_migrate_entry  # noqa: F401 -- HA lifecycle entry point
@@ -51,6 +52,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: EspControlConfigEntry) -
     entry.async_on_unload(runtime.async_stop)
     await runtime.async_start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    if entry.options.get(CONF_DAILY_BACKUPS):
+        start_daily_backups(hass, entry, host, web_port)
     entry.async_on_unload(entry.add_update_listener(_async_update_entry))
     return True
 

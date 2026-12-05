@@ -10,9 +10,13 @@ from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .const import (
+    CONF_BACKUP_PASSWORD,
+    CONF_BACKUP_USERNAME,
+    CONF_DAILY_BACKUPS,
     CONF_DEVICE_ID,
     CONF_MAC,
     CONF_MODEL,
@@ -159,20 +163,43 @@ class EspControlOptionsFlow(config_entries.OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
+        options = self.config_entry.options
+        errors = {}
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            updated = dict(user_input)
+            username = updated.get(CONF_BACKUP_USERNAME, "")
+            if not username:
+                updated.pop(CONF_BACKUP_PASSWORD, None)
+            elif not updated.get(CONF_BACKUP_PASSWORD):
+                if username == options.get(CONF_BACKUP_USERNAME) and options.get(CONF_BACKUP_PASSWORD):
+                    updated[CONF_BACKUP_PASSWORD] = options[CONF_BACKUP_PASSWORD]
+                else:
+                    errors[CONF_BACKUP_PASSWORD] = "missing_password"
+            if not errors:
+                # Saving backup settings must not pin a discovered DHCP address.
+                for key, default in ((CONF_HOST, None), (CONF_PORT, DEFAULT_PORT), (CONF_WEB_PORT, 80)):
+                    if key not in options and updated.get(key) == self.config_entry.data.get(key, default):
+                        updated.pop(key, None)
+                return self.async_create_entry(title="", data=updated)
+        suggested = {**self.config_entry.data, **options, **(user_input or {})}
+        suggested.pop(CONF_BACKUP_PASSWORD, None)
         return self.async_show_form(
             step_id="init",
+            errors=errors,
+            description_placeholders={"folder": f"espcontrol_backups/{self.config_entry.entry_id}"},
             data_schema=self.add_suggested_values_to_schema(
                 vol.Schema(
                     {
-                        vol.Required(CONF_HOST): vol.All(
-                            str, vol.Strip, vol.Length(min=1)
-                        ),
+                        vol.Required(CONF_HOST): vol.All(str, vol.Strip, vol.Length(min=1)),
                         vol.Optional(CONF_PORT, default=DEFAULT_PORT): cv.port,
                         vol.Optional(CONF_WEB_PORT, default=80): cv.port,
+                        vol.Optional(CONF_DAILY_BACKUPS, default=False): bool,
+                        vol.Optional(CONF_BACKUP_USERNAME): str,
+                        vol.Optional(CONF_BACKUP_PASSWORD): TextSelector(
+                            TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                        ),
                     }
                 ),
-                {**self.config_entry.data, **self.config_entry.options},
+                suggested,
             ),
         )

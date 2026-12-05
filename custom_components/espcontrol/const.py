@@ -24,6 +24,9 @@ CONF_WEB_PORT = "web_port"
 CONF_MODEL = "model"
 CONF_PROTOCOL = "protocol"
 CONF_MAC = "mac"
+CONF_DAILY_BACKUPS = "daily_backups"
+CONF_BACKUP_USERNAME = "backup_username"
+CONF_BACKUP_PASSWORD = "backup_password"
 
 DEFAULT_PORT = 6053
 PROTOCOL_VERSION = 1
