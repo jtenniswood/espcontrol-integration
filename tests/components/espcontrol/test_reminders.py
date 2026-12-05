@@ -2,6 +2,7 @@
 import asyncio
 from datetime import timedelta
 
+from homeassistant.core import callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.util import dt as dt_util
 from tests.ha_helpers import async_fire_time_changed
@@ -14,7 +15,11 @@ async def test_reminder_replaces_key_and_ignores_receipts_from_other_panels(hass
     native = hass.config_entries.async_loaded_entries("espcontrol")[0].runtime_data.sources.device_id
     assert registry.async_get(native) is not None
     statuses = []
-    hass.bus.async_listen("espcontrol_notification", lambda event: statuses.append(event.data))
+    @callback
+    def record_status(event):
+        statuses.append(event.data)
+
+    hass.bus.async_listen("espcontrol_notification", record_status)
 
     async def simulated_panel(call):
         assert call.data["wake"] is False
