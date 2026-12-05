@@ -41,7 +41,9 @@ open_subpage:
         device:
           integration: espcontrol
     label:
-      required: true
+      selector:
+        text:
+    page_key:
       selector:
         text:
 open_modal:
@@ -62,3 +64,17 @@ return_home:
       selector:
         device:
           integration: espcontrol
+
+list_panel_pages:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: espcontrol
+    cursor:
+      selector:
+        number:
+          min: 0
+          max: 1024
+          mode: box
