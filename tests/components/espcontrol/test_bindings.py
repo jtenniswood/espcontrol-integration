@@ -97,6 +97,13 @@ async def test_binding_report_separates_missing_disabled_and_unavailable(
     with pytest.raises(HomeAssistantError, match="saved binding changed"):
         await prepare(renamed.entity_id, field="sensor")
     assert reads == ["GET", "GET", "GET"]
+    response["references"].append(
+        {"page": 2, "card": 9, "slot": 2, "field": "action_state", "label": "Dinner", "entity_id": old_id}
+    )
+    action_state = (await check())["issues"][-1]
+    assert action_state["path"] == "Home → Kitchen → Heating → Dinner"
+    assert action_state["suggested_entity_id"] == renamed.entity_id
+    assert "review_url" not in action_state
     response["page_paths"] = {"0": [42], "2": ["Home", "x" * 129]}
     assert all("path" not in item for item in (await check())["issues"][:2])
     del response["page_paths"]

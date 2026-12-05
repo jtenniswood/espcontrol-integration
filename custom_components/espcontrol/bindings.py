@@ -21,6 +21,7 @@ from .device import mac_from_entry, webserver_url
 
 MAX_REFERENCE_BYTES = 2 * 1024 * 1024
 RECENT_RENAME_LIMIT = 1024
+REPAIRABLE_FIELDS = ("entity", "sensor")
 
 
 async def _read_references(hass, entry):
@@ -55,7 +56,7 @@ def _reference_location(row):
         item = row.get("clock_item")
         if isinstance(item, str) and 0 < len(item) <= 24:
             return {"field": field, "clock_item": item}
-    if field in ("entity", "sensor"):
+    if field in (*REPAIRABLE_FIELDS, "action_state"):
         fields = ("page", "card", "slot")
         if all(type(row.get(key)) is int and 0 <= row[key] < 65535 for key in fields):
             return {**{key: row[key] for key in fields}, "field": field}
@@ -155,7 +156,7 @@ def async_register_binding_check(hass: HomeAssistant) -> None:
                 replacement = registry.async_get(registry_id)
                 if replacement is not None and not replacement.disabled:
                     issue["suggested_entity_id"] = replacement.entity_id
-                    if location["field"] != "clock_bar" and _same_domain(entity_id, replacement.entity_id):
+                    if location["field"] in REPAIRABLE_FIELDS and _same_domain(entity_id, replacement.entity_id):
                         issue["review_url"] = _review_url(entry, generation, location, replacement.entity_id)
             issues.append(issue)
         return {"generation": generation, "checked": len(references), "issues": issues}
@@ -188,7 +189,7 @@ def async_register_binding_check(hass: HomeAssistant) -> None:
         schema=vol.Schema({
             vol.Required("device_id"): cv.string,
             vol.Required("card"): vol.All(vol.Coerce(int), vol.Range(min=1, max=65534)),
-            vol.Required("field"): vol.In(("entity", "sensor")),
+            vol.Required("field"): vol.In(REPAIRABLE_FIELDS),
             vol.Required("entity_id"): cv.entity_id,
             vol.Required("replacement"): cv.entity_id,
         }),
