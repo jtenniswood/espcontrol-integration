@@ -83,6 +83,16 @@
           "description": "Choose an enabled entity of the same type."
         }
       }
+    },
+    "test_entity_search": {
+      "name": "Test entity search",
+      "description": "Check whether this EspControl panel can search entities in this Home Assistant instance.",
+      "fields": {
+        "device_id": {
+          "name": "Panel",
+          "description": "Select the EspControl panel."
+        }
+      }
     }
   },
   "config": {
