@@ -13,6 +13,20 @@
     "search_entities": {
       "name": "Search entities",
       "description": "Return matching Home Assistant entities to an approved EspControl display."
+    },
+    "backup_panel_now": {
+      "name": "Back up panel now",
+      "description": "Save the panel configuration in Home Assistant.",
+      "fields": {
+        "device_id": {
+          "name": "Panel",
+          "description": "Select the EspControl panel."
+        }
+      }
+    },
+    "list_panels": {
+      "name": "List panels",
+      "description": "Show installed EspControl panels, connection status, firmware and last successful backup."
     }
   },
   "config": {
@@ -55,6 +69,13 @@
     },
     "error": {
       "missing_password": "Enter the password for this panel web username."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "last_panel_backup": {
+        "name": "Last panel backup"
+      }
     }
   }
 }
