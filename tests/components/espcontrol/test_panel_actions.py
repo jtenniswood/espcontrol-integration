@@ -1,7 +1,7 @@
 """Verify device targeting uses the ESPHome node identity and caller context."""
 
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import Context
+from homeassistant.core import Context, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 import pytest
@@ -87,3 +87,58 @@ async def test_missing_action_and_ambiguous_node_fail_visibly(hass):
         await hass.services.async_call(
             DOMAIN, "return_home", {"device_id": panel.id}, blocking=True,
         )
+
+
+async def test_checked_navigation_prefers_response_without_replaying_legacy(hass):
+    _, panel = await add_panel(hass, "aa:bb:cc:dd:ee:01", "first-node")
+    _, other = await add_panel(hass, "aa:bb:cc:dd:ee:02", "second-node")
+    responses = iter([
+        {"version": 1, "status": "unknown_page"},
+        {"version": 1, "status": "accepted"},
+        {"version": 1, "status": "locked"},
+        {"version": 1, "status": "alarm_active"},
+        {"version": 1, "status": "missing_control"},
+        {"version": 1, "status": "cancelled"},
+        {"version": 2, "status": "accepted"},
+    ])
+    calls = []
+
+    async def checked(call):
+        calls.append((call.service, dict(call.data), call.context, call.return_response))
+        return next(responses)
+
+    async def legacy(call):
+        calls.append((call.service, dict(call.data), call.context, call.return_response))
+
+    for name in ("request_open_subpage", "request_return_home", "request_open_modal"):
+        hass.services.async_register(
+            "esphome", f"first_node_{name}", checked,
+            supports_response=SupportsResponse.OPTIONAL,
+        )
+    hass.services.async_register("esphome", "first_node_open_subpage", legacy)
+    hass.services.async_register("esphome", "second_node_navigate", legacy)
+
+    context = Context()
+
+    async def call(action, data=None, *, device=panel, respond=True):
+        return await hass.services.async_call(
+            DOMAIN, action, {"device_id": device.id, **(data or {})}, blocking=True,
+            context=context, return_response=respond,
+        )
+
+    folder = {"label": "Entrance"}
+    assert await call("open_subpage", folder) == {
+        "status": "unknown_page", "message": "The requested page is not configured on this panel",
+    }
+    assert (await call("open_subpage", folder))["status"] == "accepted"
+    with pytest.raises(HomeAssistantError, match="locked"):
+        await call("return_home", respond=False)
+    assert (await call("return_home"))["status"] == "alarm_active"
+    assert (await call("open_modal", {"entity_id": "light.ceiling"}))["status"] == "missing_control"
+    assert (await call("open_subpage", folder))["status"] == "cancelled"
+    with pytest.raises(HomeAssistantError, match="unsupported navigation result"):
+        await call("open_subpage", folder)
+    assert (await call("return_home", device=other))["status"] == "dispatched"
+    assert calls[0] == ("first_node_request_open_subpage", folder, context, True)
+    assert calls[-1] == ("second_node_navigate", {"target": "home"}, context, False)
+    assert all(name != "first_node_open_subpage" for name, *_ in calls)
