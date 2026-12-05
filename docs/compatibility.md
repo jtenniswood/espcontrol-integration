@@ -5,8 +5,8 @@ Catalog contract **1.0.0** preserves native and legacy wire version **1**.
 
 | Environment | Pinned test dependency | Coverage |
 |---|---|---|
-| Home Assistant 2026.8.0, Python 3.14 | pytest-homeassistant-custom-component 0.13.354 | Minimum supported version |
-| Home Assistant 2026.9.3, Python 3.14 | pytest-homeassistant-custom-component 0.13.366 | Current validated version |
+| Home Assistant 2026.8.0 | pytest-homeassistant-custom-component 0.13.354 | Minimum supported version |
+| Home Assistant 2026.12.0 | pytest-homeassistant 2026.12.0 | Current validated version |
 | ESPHome 2026.9.0, EspControl native catalog branch `c525e016ecaa5118d791fcc047bb43ffde32b1c6` | Shared `protocol/fixtures/catalog-v1.json` | Automated protocol fixtures; not a published firmware release or fresh hardware qualification |
 
 The firmware consumer's contract adoption is a separate change based on
@@ -54,11 +54,8 @@ Use the release workflow to run both environments against the same tagged commit
 before publication. When raising the minimum or updating current HA, update the
 matrix, pinned requirements, HACS minimum, and tests together.
 
-Both requirements files explicitly pin Home Assistant as well as the test plugin.
-The plugin pins HA transitively: 0.13.354 requires HA 2026.8.0 and 0.13.366
-requires HA 2026.9.3. Plugin 0.13.368 instead requires HA 2026.10.0b0; updating
-that dependency alone does not preserve the declared current environment.
-Keep dependency-update PRs coordinated with this matrix. The explicit HA pins
-make incompatible plugin-only updates fail during dependency resolution rather
-than silently testing a different HA release. Keep the installed-version assertion
-in `scripts/check_compatibility.py`; do not relax it to accommodate dependency drift.
+Both environments pin Home Assistant and its matching test plugin. The minimum
+environment uses the legacy plugin because the official Home Assistant plugin
+is unavailable for 2026.8.0. For the current environment, update Home Assistant
+and `pytest-homeassistant` together to the same version. Keep the installed-version
+assertion in `scripts/check_compatibility.py` to catch dependency drift.

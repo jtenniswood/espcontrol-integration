@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import (
+from tests.ha_helpers import (
     MockConfigEntry,
     async_fire_time_changed,
 )

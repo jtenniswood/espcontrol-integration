@@ -4,7 +4,7 @@ from contextlib import ExitStack
 from unittest.mock import patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import mock_component
+from tests.ha_helpers import mock_component
 
 
 @pytest.fixture(autouse=True)
