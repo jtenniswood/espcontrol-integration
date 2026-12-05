@@ -37,5 +37,24 @@
       "missing_device_id": "The display did not provide a stable device ID.",
       "invalid_device": "The display provided invalid discovery information."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Panel settings",
+        "description": "Daily backups keep the latest seven successful days in {folder} inside your Home Assistant configuration folder. For a protected panel, use its web sign-in. Leave the password blank to keep the saved password, or clear the username to remove the credentials.",
+        "data": {
+          "host": "Host",
+          "port": "Native API port",
+          "web_port": "Web port",
+          "daily_backups": "Save a daily panel backup",
+          "backup_username": "Panel web username",
+          "backup_password": "Panel web password"
+        }
+      }
+    },
+    "error": {
+      "missing_password": "Enter the password for this panel web username."
+    }
   }
 }
