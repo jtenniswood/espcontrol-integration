@@ -80,12 +80,13 @@ async def _binding_report(hass, entry):
             or not isinstance(report.get("references"), list)):
         raise HomeAssistantError("The panel returned an unsupported binding report")
     references = []
+    paths = report.get("page_paths")
     for row in report["references"]:
         entity_id = row.get("entity_id") if isinstance(row, dict) else None
         if not isinstance(entity_id, str) or not valid_entity_id(entity_id):
             raise HomeAssistantError("The panel returned an invalid entity reference")
         references.append(({**_reference_location(row), "entity_id": entity_id}, row.get("label")))
-    return report["generation"], references
+    return report["generation"], references, paths if isinstance(paths, dict) else {}
 
 
 def _review_url(entry, generation, location, replacement):
@@ -121,7 +122,7 @@ def async_register_binding_check(hass: HomeAssistant) -> None:
 
     async def check(call: ServiceCall) -> dict:
         entry = _loaded_panel(hass, call.data["device_id"])
-        generation, references = await _binding_report(hass, entry)
+        generation, references, paths = await _binding_report(hass, entry)
         registry = er.async_get(hass)
         issues = []
         for location, label in references:
@@ -137,8 +138,19 @@ def async_register_binding_check(hass: HomeAssistant) -> None:
             else:
                 continue
             issue = {**location, "status": reason}
-            if isinstance(label, str) and len(label) <= 128:
-                issue["label"] = label
+            saved_label = label if isinstance(label, str) and 0 < len(label) <= 128 else None
+            if saved_label:
+                issue["label"] = saved_label
+            if location["field"] == "clock_bar":
+                issue["path"] = " → ".join(("Clock bar", saved_label or location["clock_item"]))
+            else:
+                folders = paths.get(str(location["page"]))
+                if (
+                    isinstance(folders, list) and 1 <= len(folders) <= 3
+                    and folders[0] == "Home"
+                    and all(isinstance(part, str) and 0 < len(part) <= 128 for part in folders)
+                ):
+                    issue["path"] = " → ".join([*folders, saved_label or f"Card {location['slot']}"])
             if reason == "missing" and (registry_id := renames.get(entity_id)):
                 replacement = registry.async_get(registry_id)
                 if replacement is not None and not replacement.disabled:
@@ -159,7 +171,7 @@ def async_register_binding_check(hass: HomeAssistant) -> None:
         if ((registered is not None and registered.disabled)
                 or (registered is None and hass.states.get(replacement) is None)):
             raise HomeAssistantError("Choose an existing, enabled replacement entity")
-        generation, references = await _binding_report(hass, entry)
+        generation, references, _ = await _binding_report(hass, entry)
         for location, _ in references:
             if (location.get("card") == data["card"]
                     and location["field"] == data["field"] and location["entity_id"] == old):
