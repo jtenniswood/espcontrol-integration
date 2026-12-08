@@ -1,3 +1,3 @@
 # Keep these pins aligned with protocol/compatibility.json and the CI matrix.
-homeassistant==2026.12.0
+homeassistant==2026.12.1
 pytest-homeassistant==2026.12.0
