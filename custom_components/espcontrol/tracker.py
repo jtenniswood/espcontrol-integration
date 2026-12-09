@@ -1,5 +1,6 @@
 """One filtered native-source tracker shared by all platforms of a display."""
 
+from asyncio import Handle
 from collections.abc import Callable
 
 from homeassistant.config_entries import ConfigEntry
@@ -25,6 +26,7 @@ class NativeSourceTracker:
         self.device_id: str | None = None
         self.sources: dict[str, er.RegistryEntry] = {}
         self._known_entities: set[str] = set()
+        self._pending_reconcile: Handle | None = None
         self._listeners: list[Callable[[], None]] = []
         self._unsubscribers: list[Callable[[], None]] = []
 
@@ -52,6 +54,9 @@ class NativeSourceTracker:
 
     @callback
     def async_stop(self) -> None:
+        if self._pending_reconcile is not None:
+            self._pending_reconcile.cancel()
+            self._pending_reconcile = None
         for unsubscribe in self._unsubscribers:
             unsubscribe()
         self._unsubscribers.clear()
@@ -71,7 +76,7 @@ class NativeSourceTracker:
 
     @callback
     def _started(self, _event: Event) -> None:
-        self.async_reconcile()
+        self._schedule_reconcile()
 
     @callback
     def _entity_changed(self, event: Event) -> None:
@@ -88,7 +93,7 @@ class NativeSourceTracker:
                 and self.device_id is not None
             )
         ):
-            self.async_reconcile()
+            self._schedule_reconcile()
 
     @callback
     def _device_changed(self, event: Event) -> None:
@@ -105,10 +110,17 @@ class NativeSourceTracker:
             )
             and owner.domain == ESPHOME_DOMAIN
         ):
-            self.async_reconcile()
+            self._schedule_reconcile()
+
+    @callback
+    def _schedule_reconcile(self) -> None:
+        """Read the final registry state once per burst of related changes."""
+        if self._unsubscribers and self._pending_reconcile is None:
+            self._pending_reconcile = self.hass.loop.call_soon(self.async_reconcile)
 
     @callback
     def async_reconcile(self) -> None:
+        self._pending_reconcile = None
         device = find_esphome_device(self.hass, self.mac) if self.mac else None
         self.device_id = device.id if device else None
         sources = (

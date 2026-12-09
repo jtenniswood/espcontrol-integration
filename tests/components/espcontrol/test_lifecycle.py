@@ -10,7 +10,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from tests.ha_helpers import MockConfigEntry
 from test_config_flow import _discovery_info
-from test_mirror import add_native, add_source
+from test_mirror import add_native, add_source, copy_id
 
 from custom_components.espcontrol.migrations import async_migrate_entry
 
@@ -192,3 +192,27 @@ async def test_migration_collision_keeps_both_entries_untouched(hass):
     assert not await async_migrate_entry(hass, original)
     assert original.unique_id == "AA:BB:CC:DD:EE:FF" and original.minor_version == 1
     assert hass.config_entries.async_get_entry(other.entry_id) is other
+
+
+async def test_tracker_batches_changes_and_cancels_pending_work_on_stop(hass):
+    native = add_native(hass)
+    entry = panel_entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    tracker = entry.runtime_data.sources
+    registry = er.async_get(hass)
+    with patch.object(tracker, "async_reconcile", wraps=tracker.async_reconcile) as scan:
+        sources = [add_source(hass, native, name=f"reading_{i}") for i in range(20)]
+        registry.async_remove(sources.pop().entity_id)
+        sources[0] = registry.async_update_entity(
+            sources[0].entity_id, new_entity_id="sensor.new_reading"
+        )
+        await hass.async_block_till_done()
+        scan.assert_called_once()
+        assert set(tracker.sources) == {source.id for source in sources}
+        assert all(copy_id(hass, entry, source) for source in sources)
+
+        tracker._schedule_reconcile()
+        tracker.async_stop()
+        await hass.async_block_till_done()
+        scan.assert_called_once()
