@@ -18,11 +18,30 @@ from homeassistant.const import (
     STATE_UNKNOWN,
     UnitOfInformation,
 )
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, State, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .mirror import EspControlMirror, async_setup_mirrors
+
+
+def _display_metadata(state: State | None) -> tuple[str | None, str | None]:
+    """Only these source attributes affect HA's unit and precision choices."""
+    if state is None:
+        return None, None
+    return (
+        state.attributes.get(ATTR_DEVICE_CLASS),
+        state.attributes.get(ATTR_UNIT_OF_MEASUREMENT),
+    )
+
+
+def _parse_timestamp(value: str) -> datetime | None:
+    """HA requires timezone-aware values for timestamps and uptime."""
+    try:
+        parsed = dt_util.parse_datetime(value)
+    except (ValueError, OverflowError):
+        return None
+    return parsed if parsed is not None and parsed.tzinfo is not None else None
 
 
 class EspControlSensorMirror(EspControlMirror, SensorEntity):
@@ -36,10 +55,14 @@ class EspControlSensorMirror(EspControlMirror, SensorEntity):
         return None
 
     @callback
-    def _source_updated(self, event: Event) -> None:
-        # A source may publish its unit after setup. HA normally initializes
-        # suggested precision when the registry entry is added or updated.
-        self.async_registry_entry_updated()
+    def _source_updated(self, event: Event | None = None) -> None:
+        # A source can publish its unit late or change it while disabled.
+        # HA handles changes to the mirror's own registry options separately.
+        if event is None or (
+            _display_metadata(event.data["old_state"])
+            != _display_metadata(event.data["new_state"])
+        ):
+            self.async_registry_entry_updated()
         super()._source_updated(event)
 
     @property
@@ -47,9 +70,10 @@ class EspControlSensorMirror(EspControlMirror, SensorEntity):
         state = self._state()
         if state is None or state.state in {STATE_UNKNOWN, STATE_UNAVAILABLE}:
             return None
-        if self.device_class == SensorDeviceClass.TIMESTAMP:
-            return dt_util.parse_datetime(state.state)
-        if self.device_class == SensorDeviceClass.DATE:
+        device_class = self.device_class
+        if device_class in (SensorDeviceClass.TIMESTAMP, SensorDeviceClass.UPTIME):
+            return _parse_timestamp(state.state)
+        if device_class == SensorDeviceClass.DATE:
             return dt_util.parse_date(state.state)
         # HA exposes the source's display value in its display unit. Leave
         # numeric conversion to SensorEntity so text sensors keep their text.
@@ -82,7 +106,7 @@ class EspControlSensorMirror(EspControlMirror, SensorEntity):
     def last_reset(self) -> datetime | None:
         state = self._state()
         value = state.attributes.get("last_reset") if state else None
-        return dt_util.parse_datetime(value) if isinstance(value, str) else None
+        return _parse_timestamp(value) if isinstance(value, str) else None
 
     @property
     def options(self) -> list[str] | None:
