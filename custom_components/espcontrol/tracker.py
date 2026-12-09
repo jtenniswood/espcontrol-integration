@@ -23,6 +23,7 @@ class NativeSourceTracker:
         self.mac = mac_from_entry(entry)
         self.configuration_url = webserver_url(host, port)
         self.device_id: str | None = None
+        self.native_entry_id: str | None = None
         self.sources: dict[str, er.RegistryEntry] = {}
         self._known_entities: set[str] = set()
         self._listeners: list[Callable[[], None]] = []
@@ -111,6 +112,7 @@ class NativeSourceTracker:
     def async_reconcile(self) -> None:
         device = find_esphome_device(self.hass, self.mac) if self.mac else None
         self.device_id = device.id if device else None
+        self.native_entry_id = device.config_entry_id if device else None
         sources = (
             [
                 source
