@@ -47,16 +47,24 @@ def _hass() -> SimpleNamespace:
     areas = {
         "kitchen": SimpleNamespace(name="Kitchen"),
     }
+    for entity_id, entry in entries.items():
+        entry.entity_id = entity_id
+        entry.domain = entity_id.split(".", 1)[0]
+    states = {
+        state.entity_id: state
+        for state in (
+            _state("light.kitchen", brightness=255),
+            _state("light.hidden"),
+            _state("sensor.unregistered", "unavailable", friendly_name="Garage Air"),
+            _state("number.level", "42", min=0, max=100),
+        )
+    }
     hass = SimpleNamespace(
         states=SimpleNamespace(
-            async_all=lambda: [
-                _state("light.kitchen", brightness=255),
-                _state("light.hidden"),
-                _state(
-                    "sensor.unregistered", "unavailable", friendly_name="Garage Air"
-                ),
-                _state("number.level", "42", min=0, max=100),
-            ]
+            get=states.get,
+            async_entity_ids=lambda domains: [
+                key for key in states if not domains or key.split(".", 1)[0] in domains
+            ],
         )
     )
     return hass, entries, devices, areas
