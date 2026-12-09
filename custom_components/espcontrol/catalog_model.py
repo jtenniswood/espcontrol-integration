@@ -5,8 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .const import EntityRule
-
 
 @dataclass(frozen=True, slots=True)
 class EntityRecord:
@@ -21,7 +19,6 @@ class EntityRecord:
     device_class: str | None
     icon: str | None
     unit: str | None
-    state: str
     available: bool
     disabled: bool
     hidden: bool
@@ -45,11 +42,3 @@ class EntityRecord:
             "hidden": self.hidden,
             "capabilities": list(self.capabilities),
         }
-
-
-def entity_matches_rule(record: EntityRecord, rule: EntityRule) -> bool:
-    """Return whether an entity is valid for a picker field."""
-
-    if not rule.allow_any_domain and rule.domains and record.domain not in rule.domains:
-        return False
-    return rule.capabilities.issubset(set(record.capabilities))

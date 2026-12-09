@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from heapq import nsmallest
 from typing import Any
 
 from homeassistant.core import HomeAssistant, State
@@ -10,18 +11,12 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
-from .catalog_model import EntityRecord, entity_matches_rule
+from .catalog_model import EntityRecord
 from .const import (
     DEFAULT_CATALOG_LIMIT,
     ENTITY_RULES,
     MAX_CATALOG_LIMIT,
 )
-
-
-def _entry_value(entry: Any, name: str, default: Any = None) -> Any:
-    """Read registry values across supported Home Assistant versions."""
-
-    return getattr(entry, name, default)
 
 
 def _capabilities(attributes: Mapping[str, Any]) -> tuple[str, ...]:
@@ -56,70 +51,77 @@ def _capabilities(attributes: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(sorted(result))
 
 
+def _candidates(
+    hass: HomeAssistant,
+    registry: er.EntityRegistry,
+    domains: frozenset[str] | None,
+    device_id: str | None,
+) -> Iterable[tuple[str, er.RegistryEntry | None]]:
+    """Include registry-only entities and unregistered states exactly once."""
+    if device_id is not None:
+        # HA can expand old composite IDs. Keep the catalog's exact device match.
+        for entry in er.async_entries_for_device(
+            registry, device_id, include_disabled_entities=True
+        ):
+            if entry.device_id == device_id and (not domains or entry.domain in domains):
+                yield entry.entity_id, entry
+        return
+
+    for entry in registry.entities.values():
+        if not domains or entry.domain in domains:
+            yield entry.entity_id, entry
+    for entity_id in hass.states.async_entity_ids(domains):
+        if entity_id not in registry.entities:
+            yield entity_id, None
+
+
+def _entity_name(
+    entity_id: str, entry: er.RegistryEntry | None, state: State | None
+) -> str:
+    if entry and (name := entry.name or entry.original_name):
+        return str(name)
+    return str(state.attributes.get("friendly_name") or entity_id) if state else entity_id
+
+
+def _location(
+    entry: er.RegistryEntry | None,
+    device_registry: dr.DeviceRegistry,
+    area_registry: ar.AreaRegistry,
+) -> tuple[str | None, str | None]:
+    if entry is None:
+        return None, None
+    device = device_registry.async_get(entry.device_id) if entry.device_id else None
+    device_name = (device.name_by_user or device.name) if device else None
+    area_id = entry.area_id or (device.area_id if device else None)
+    area = area_registry.async_get_area(area_id) if area_id else None
+    return device_name, area.name if area else None
+
+
 def _record_for_entity(
     entity_id: str,
     state: State | None,
-    entry: Any,
-    entity_registry: er.EntityRegistry,
+    entry: er.RegistryEntry | None,
     device_registry: dr.DeviceRegistry,
     area_registry: ar.AreaRegistry,
 ) -> EntityRecord:
-    """Build one catalogue item from state and registry metadata.
-
-    Entity registry entries are included even when an entity has no state. This
-    is required for disabled entities and for integrations that have not yet
-    published a state object.
-    """
-
-    device = None
-    if entry and entry.device_id:
-        device = device_registry.async_get(entry.device_id)
+    """Materialize the allowed metadata only for the selected page."""
     attributes = state.attributes if state else {}
-    name = (
-        _entry_value(entry, "name")
-        or _entry_value(entry, "original_name")
-        or attributes.get("friendly_name")
-        or entity_id
-    )
-    device_name = None
-    if device:
-        device_name = _entry_value(device, "name_by_user") or _entry_value(
-            device, "name"
-        )
-    area_id = _entry_value(entry, "area_id") or _entry_value(device, "area_id")
-    area = area_registry.async_get_area(area_id) if area_id else None
-    state_value = state.state if state else "unknown"
+    device_name, area_name = _location(entry, device_registry, area_registry)
     return EntityRecord(
         entity_id=entity_id,
         domain=entity_id.split(".", 1)[0],
         device_id=entry.device_id if entry else None,
-        name=str(name),
+        name=_entity_name(entity_id, entry, state),
         device_name=device_name,
-        area_name=area.name if area else None,
+        area_name=area_name,
         device_class=attributes.get("device_class"),
         icon=attributes.get("icon"),
         unit=attributes.get("unit_of_measurement"),
-        state=state_value,
-        available=state is not None and state_value not in {"unknown", "unavailable"},
-        disabled=bool(_entry_value(entry, "disabled_by")),
-        hidden=bool(_entry_value(entry, "hidden_by")),
+        available=state is not None and state.state not in {"unknown", "unavailable"},
+        disabled=bool(entry and entry.disabled_by),
+        hidden=bool(entry and entry.hidden_by),
         capabilities=_capabilities(attributes),
     )
-
-
-def _matches_query(record: EntityRecord, query: str) -> bool:
-    if not query:
-        return True
-    haystack = " ".join(
-        value or ""
-        for value in (
-            record.entity_id,
-            record.name,
-            record.device_name,
-            record.area_name,
-        )
-    ).casefold()
-    return query.casefold() in haystack
 
 
 def build_entity_catalog(
@@ -142,35 +144,47 @@ def build_entity_catalog(
     entity_registry = er.async_get(hass)
     device_registry = dr.async_get(hass)
     area_registry = ar.async_get(hass)
-    states = {state.entity_id: state for state in hass.states.async_all()}
-    registered_entities: Mapping[str, Any] = getattr(entity_registry, "entities", {})
-    entity_ids = set(states)
-    entity_ids.update(registered_entities)
-    required_capabilities = frozenset(capabilities)
-    records: Iterable[EntityRecord] = (
+    domains = None if rule.allow_any_domain else rule.domains
+    required = rule.capabilities.union(capabilities)
+    search = query.casefold()
+
+    def matching_keys() -> Iterable[tuple[str, str]]:
+        for entity_id, entry in _candidates(hass, entity_registry, domains, device_id):
+            if entry and (
+                (entry.hidden_by and not include_hidden)
+                or (entry.disabled_by and not include_disabled)
+            ):
+                continue
+
+            state = hass.states.get(entity_id)
+            name = _entity_name(entity_id, entry, state)
+            if search or area is not None:
+                device_name, area_name = _location(entry, device_registry, area_registry)
+                if area is not None and area_name != area:
+                    continue
+                if search and search not in " ".join(
+                    (entity_id, name, device_name or "", area_name or "")
+                ).casefold():
+                    continue
+            if required and (
+                state is None or not required.issubset(_capabilities(state.attributes))
+            ):
+                continue
+            yield name.casefold(), entity_id
+
+    # One extra result tells the picker whether another page exists. Keep the
+    # original entity ID as a tie-breaker when several names fold identically.
+    start = max(0, cursor)
+    end = start + limit
+    matches = nsmallest(end + 1, matching_keys())
+    page = [
         _record_for_entity(
             entity_id,
-            states.get(entity_id),
-            registered_entities.get(entity_id) or entity_registry.async_get(entity_id),
-            entity_registry,
+            hass.states.get(entity_id),
+            entity_registry.async_get(entity_id),
             device_registry,
             area_registry,
-        )
-        for entity_id in entity_ids
-    )
-    filtered = [
-        record
-        for record in records
-        if entity_matches_rule(record, rule)
-        and required_capabilities.issubset(set(record.capabilities))
-        and _matches_query(record, query)
-        and (area is None or record.area_name == area)
-        and (device_id is None or record.device_id == device_id)
-        and (include_hidden or not record.hidden)
-        and (include_disabled or not record.disabled)
+        ).as_dict()
+        for _, entity_id in matches[start:end]
     ]
-    filtered.sort(key=lambda item: (item.name.casefold(), item.entity_id))
-    start = max(0, cursor)
-    page = filtered[start : start + limit]
-    next_cursor = start + limit if start + limit < len(filtered) else None
-    return [record.as_dict() for record in page], next_cursor
+    return page, end if len(matches) > end else None
