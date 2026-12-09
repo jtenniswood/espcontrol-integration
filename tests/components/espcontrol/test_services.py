@@ -1,11 +1,15 @@
 """Exercise the public native action, including its firmware-facing schema."""
 
 import json
+from unittest.mock import patch
 
 import pytest
 import voluptuous as vol
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
+from test_mirror import add_native, add_source
 
+from custom_components.espcontrol import catalog
 from custom_components.espcontrol.catalog_contract import METADATA_FIELDS
 
 
@@ -81,3 +85,61 @@ async def test_unknown_field_keeps_future_domains_selectable(hass, catalog_actio
     hass.states.async_set("future_domain.example", "ready")
     page = await catalog_action(field="future_field")
     assert page["entities"][0]["entity_id"] == "future_domain.example"
+
+
+async def test_field_rules_cover_known_and_future_domains(hass, catalog_action):
+    for entity_id in ("light.example", "switch.example", "future_domain.example"):
+        hass.states.async_set(entity_id, "on")
+    lights = await catalog_action(field="light")
+    assert [row["entity_id"] for row in lights["entities"]] == ["light.example"]
+    all_entities = await catalog_action(field="entity")
+    assert {row["entity_id"] for row in all_entities["entities"]} == {
+        "light.example",
+        "switch.example",
+        "future_domain.example",
+    }
+
+
+async def test_search_orders_ties_and_only_builds_the_requested_page(
+    hass, catalog_action
+):
+    for suffix in ("d", "b", "c", "a"):
+        hass.states.async_set(
+            f"light.{suffix}",
+            "on",
+            {"friendly_name": "Straße" if suffix < "c" else "STRASSE"},
+        )
+    hass.states.async_set("sensor.a", "1", {"friendly_name": "Straße"})
+    with patch.object(
+        catalog, "_record_for_entity", wraps=catalog._record_for_entity
+    ) as build:
+        page = await catalog_action(field="light", query="Strasse", limit=2)
+        assert build.call_count == 2
+    assert [row["entity_id"] for row in page["entities"]] == ["light.a", "light.b"]
+    assert page["next_cursor"] == 2
+    second = await catalog_action(field="light", query="Strasse", limit=2, cursor=2)
+    assert [row["entity_id"] for row in second["entities"]] == ["light.c", "light.d"]
+    assert second["next_cursor"] is None
+    hass.states.async_remove("light.a")
+    fresh = await catalog_action(field="light", limit=2)
+    assert [row["entity_id"] for row in fresh["entities"]] == ["light.b", "light.c"]
+
+
+async def test_device_search_includes_only_matching_registry_entries(hass, catalog_action):
+    native = add_native(hass)
+    source = add_source(hass, native, "light", "kitchen")
+    disabled = add_source(
+        hass, native, "light", "disabled", disabled_by=er.RegistryEntryDisabler.USER
+    )
+    add_source(hass, native, "sensor", "temperature")
+    add_source(hass, add_native(hass, "11:22:33:44:55:66"), "light", "hallway")
+    hass.states.async_set("light.unregistered", "on")
+    options = {"device_id": native[1].id, "field": "light"}
+    page = await catalog_action(**options)
+    assert [item["entity_id"] for item in page["entities"]] == [source.entity_id]
+    page = await catalog_action(**options, include_disabled=True)
+    assert [item["entity_id"] for item in page["entities"]] == [
+        disabled.entity_id,
+        source.entity_id,
+    ]
+    assert page["entities"][0]["disabled"] and not page["entities"][0]["available"]
