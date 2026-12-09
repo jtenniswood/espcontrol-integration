@@ -250,3 +250,19 @@ async def test_late_control_capabilities_and_native_failure(hass, panel):
     hass.states.async_set(source.entity_id, "unavailable")
     await hass.async_block_till_done()
     assert hass.states.get(mirror_id).state == "unavailable"
+
+
+async def test_reassigned_control_is_rejected_before_registry_refresh(hass, panel):
+    native = add_native(hass)
+    source = add_source(hass, native, "switch", "relay")
+    hass.states.async_set(source.entity_id, "off")
+    assert await hass.config_entries.async_setup(panel.entry_id)
+    await hass.async_block_till_done()
+    mirror_id = copy_id(hass, panel, source)
+    mirror = hass.data["switch"].get_entity(mirror_id)
+
+    er.async_get(hass).async_update_entity(source.entity_id, device_id=None)
+    with pytest.raises(HomeAssistantError, match="native ESPHome control is unavailable"):
+        await mirror.async_call_source("turn_on")
+    await hass.async_block_till_done()
+    assert hass.states.get(mirror_id).state == "unavailable"

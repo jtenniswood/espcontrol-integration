@@ -21,6 +21,8 @@ class EspControlControlMirror(EspControlMirror):
             source is None
             or current is None
             or current.id != source.id
+            or current.device_id != source.device_id
+            or current.config_entry_id != source.config_entry_id
             or current.disabled
             or not self.available
         ):
