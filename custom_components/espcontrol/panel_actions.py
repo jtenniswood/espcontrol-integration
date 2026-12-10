@@ -16,41 +16,48 @@ ESPHOME_NODE_KEY = "device_name"
 
 
 @callback
+def resolve_native_panel(hass: HomeAssistant, device_id: str) -> tuple[str, str]:
+    """Return the matched ESPHome device ID and its verified action prefix."""
+    device = dr.async_get(hass).async_get(device_id)
+    entries = [
+        entry for entry in hass.config_entries.async_entries(DOMAIN)
+        if device is not None
+        and entry.entry_id == device.config_entry_id
+        and (DOMAIN, entry.data[CONF_DEVICE_ID]) in device.identifiers
+        and entry.state is ConfigEntryState.LOADED
+    ]
+    if len(entries) != 1:
+        raise HomeAssistantError("Choose a configured EspControl panel")
+    entry = entries[0]
+    native_id = entry.runtime_data.sources.device_id
+    native = dr.async_get(hass).async_get(native_id) if native_id else None
+    esphome_entries = hass.config_entries.async_loaded_entries(ESPHOME_DOMAIN)
+    linked = [
+        candidate for candidate in esphome_entries
+        if native is not None and candidate.entry_id == native.config_entry_id
+    ]
+    if len(linked) != 1:
+        raise HomeAssistantError("Connect this panel to ESPHome first")
+    node = linked[0].data.get(ESPHOME_NODE_KEY)
+    if not node:
+        raise HomeAssistantError("Reload the panel's ESPHome integration to refresh its node name")
+    prefix = node.replace("-", "_")
+    if any(
+        other is not linked[0]
+        and other.data.get(ESPHOME_NODE_KEY, "").replace("-", "_") == prefix
+        for other in esphome_entries
+    ):
+        raise HomeAssistantError("Multiple ESPHome devices have this action name")
+
+    return native.id, prefix
+
+
+@callback
 def async_register_panel_actions(hass: HomeAssistant) -> None:
     """Register safe navigation actions that keep the original caller context."""
 
     async def dispatch(call: ServiceCall) -> None:
-        device = dr.async_get(hass).async_get(call.data["device_id"])
-        entries = [
-            entry for entry in hass.config_entries.async_entries(DOMAIN)
-            if device is not None
-            and entry.entry_id in device.config_entries
-            and (DOMAIN, entry.data[CONF_DEVICE_ID]) in device.identifiers
-            and entry.state is ConfigEntryState.LOADED
-        ]
-        if len(entries) != 1:
-            raise HomeAssistantError("Choose a configured EspControl panel")
-        entry = entries[0]
-        native_id = entry.runtime_data.sources.device_id
-        native = dr.async_get(hass).async_get(native_id) if native_id else None
-        esphome_entries = hass.config_entries.async_loaded_entries(ESPHOME_DOMAIN)
-        linked = [
-            candidate for candidate in esphome_entries
-            if native is not None and candidate.entry_id in native.config_entries
-        ]
-        if len(linked) != 1:
-            raise HomeAssistantError("Connect this panel to ESPHome first")
-        node = linked[0].data.get(ESPHOME_NODE_KEY)
-        if not node:
-            raise HomeAssistantError("Reload the panel's ESPHome integration to refresh its node name")
-        prefix = node.replace("-", "_")
-        if any(
-            other is not linked[0]
-            and other.data.get(ESPHOME_NODE_KEY, "").replace("-", "_") == prefix
-            for other in esphome_entries
-        ):
-            raise HomeAssistantError("Multiple ESPHome devices have this action name")
-
+        _, prefix = resolve_native_panel(hass, call.data["device_id"])
         action = call.service
         data = {key: value for key, value in call.data.items() if key != "device_id"}
         if action == "return_home":
