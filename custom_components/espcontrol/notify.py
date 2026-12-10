@@ -24,8 +24,8 @@ if TYPE_CHECKING:
 
     from . import EspControlConfigEntry
 
-_NOTIFICATION_ACTION = "send_notification"
-_NOTIFICATION_FIELDS = {"message", "title", "message_id"}
+_NOTIFICATION_ACTION = "send_quiet_notification"
+_NOTIFICATION_FIELDS = {"message", "title"}
 
 
 def _notification_action(
@@ -177,6 +177,15 @@ class EspControlNotify(NotifyEntity):
             self.async_write_ha_state()
 
     async def async_send_message(self, message: str, title: str | None = None) -> None:
+        title = title or ""
+        if (
+            not message.strip(" \t\r\n\f\v")
+            or len(message.encode()) > 384
+            or len(title.encode()) > 96
+        ):
+            raise HomeAssistantError(
+                "Enter a message up to 384 UTF-8 bytes and an optional title up to 96 bytes"
+            )
         runtime = self._get_runtime()
         action = _notification_action(runtime, self._mac)
         if runtime is None or not runtime.available or action is None:
@@ -188,7 +197,7 @@ class EspControlNotify(NotifyEntity):
 
         try:
             await runtime.client.execute_service(
-                action, {"message": message, "title": title or "", "message_id": ""}
+                action, {"message": message, "title": title}
             )
         except APIConnectionError as err:
             raise HomeAssistantError(
