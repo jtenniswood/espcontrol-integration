@@ -73,6 +73,10 @@
         },
         "wake": {
           "name": "Wake the display"
+        },
+        "retain": {
+          "name": "Keep until dismissed or expired",
+          "description": "Store this reminder in Home Assistant and resend it after the panel reconnects."
         }
       }
     },

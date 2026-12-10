@@ -90,6 +90,9 @@ send_panel_reminder:
     wake:
       selector:
         boolean:
+    retain:
+      selector:
+        boolean:
 backup_panel_now:
   fields:
     device_id:
