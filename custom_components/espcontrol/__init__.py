@@ -49,7 +49,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EspControlConfigEntry) -
     )
     entry.runtime_data = runtime = EspControlRuntime(hass, entry, host, web_port)
     entry.async_on_unload(runtime.async_stop)
-    await runtime.async_start()
+    runtime.async_start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_entry))
     return True
