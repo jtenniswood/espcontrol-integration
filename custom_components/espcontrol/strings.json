@@ -103,6 +103,16 @@
           "description": "Leave blank to check the most recent saved backup."
         }
       }
+    },
+    "check_panel_bindings": {
+      "name": "Check panel bindings",
+      "description": "Check the Home Assistant entity references saved on a panel.",
+      "fields": {
+        "device_id": {
+          "name": "Panel",
+          "description": "Select the EspControl panel."
+        }
+      }
     }
   },
   "config": {
