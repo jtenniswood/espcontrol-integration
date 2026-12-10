@@ -13,6 +13,44 @@
     "search_entities": {
       "name": "Search entities",
       "description": "Return matching Home Assistant entities to an approved EspControl display."
+    },
+    "open_subpage": {
+      "name": "Open subpage",
+      "description": "Open an existing subpage by its card label.",
+      "fields": {
+        "device_id": {
+          "name": "Panel",
+          "description": "Select the EspControl panel."
+        },
+        "label": {
+          "name": "Subpage label",
+          "description": "Label of the subpage card on this panel."
+        }
+      }
+    },
+    "open_modal": {
+      "name": "Open entity control",
+      "description": "Show an existing control without operating its entity.",
+      "fields": {
+        "device_id": {
+          "name": "Panel",
+          "description": "Select the EspControl panel."
+        },
+        "entity_id": {
+          "name": "Entity",
+          "description": "A Home Assistant entity with a supported card on this panel."
+        }
+      }
+    },
+    "return_home": {
+      "name": "Return home",
+      "description": "Return the panel to its home screen.",
+      "fields": {
+        "device_id": {
+          "name": "Panel",
+          "description": "Select the EspControl panel."
+        }
+      }
     }
   },
   "config": {
