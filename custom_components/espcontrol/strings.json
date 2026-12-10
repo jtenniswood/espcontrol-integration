@@ -22,10 +22,22 @@
           "name": "Panel",
           "description": "Select the EspControl panel."
         },
+        "page_key": {
+          "name": "Exact page key",
+          "description": "Copy the key for a folder returned by List panel pages, or use the label field instead."
+        },
         "label": {
           "name": "Subpage label",
           "description": "Label of the subpage card on this panel."
         }
+      }
+    },
+    "list_panel_pages": {
+      "name": "List panel pages",
+      "description": "Return the saved folder paths and exact page keys for a panel.",
+      "fields": {
+        "device_id": {"name": "Panel", "description": "Select the EspControl panel."},
+        "cursor": {"name": "Next page cursor", "description": "Use the cursor returned by the previous request to list more folders."}
       }
     },
     "open_modal": {
