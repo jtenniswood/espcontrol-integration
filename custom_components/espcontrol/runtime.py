@@ -45,6 +45,8 @@ class EspControlRuntime:
         self.web_auth_required = False
         self.identity: dict | None = None
         self.backup = PanelBackup(hass, entry, host, web_port)
+        self.catalog_check_status: str | None = None
+        self.catalog_checked_at: datetime | None = None
         self.sources = NativeSourceTracker(hass, entry, host, web_port)
         self._unsubscribe_probe = None
         self._probe_task: Task[bool] | None = None

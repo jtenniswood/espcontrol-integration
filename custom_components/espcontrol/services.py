@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.helpers import config_validation as cv
@@ -44,7 +46,9 @@ SEARCH_SCHEMA = vol.Schema(
 
 
 @callback
-def async_register_catalog_action(hass: HomeAssistant) -> None:
+def async_register_catalog_action(
+    hass: HomeAssistant, observe_query: Callable[[str], None] | None = None,
+) -> None:
     """Expose the versioned catalog through the existing ESPHome connection."""
 
     async def search_entities(call: ServiceCall) -> dict:
@@ -52,6 +56,8 @@ def async_register_catalog_action(hass: HomeAssistant) -> None:
         values["area"] = values["area"] or None
         values["device_id"] = values["device_id"] or None
         entities, cursor = build_entity_catalog(hass, **values)
+        if observe_query is not None:
+            observe_query(values["query"])
         return {
             NATIVE["version_key"]: CATALOG_PROTOCOL_VERSION,
             "entities": entities,
