@@ -11,7 +11,9 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 
 from .catalog import build_entity_catalog
-from .catalog_contract import CATALOG_PROTOCOL_VERSION, PANEL_ROOM_FIELD, REQUEST_LIMITS, TRANSPORTS
+from .catalog_contract import (
+    CATALOG_PROTOCOL_VERSION, PANEL_AREAS_FIELD, PANEL_ROOM_FIELD, REQUEST_LIMITS, TRANSPORTS,
+)
 from .const import DOMAIN, SERVICE_SEARCH_ENTITIES
 from .device import find_esphome_device, parse_mac
 
@@ -76,6 +78,22 @@ def async_register_catalog_action(
                 "entities": [],
                 "next_cursor": None,
                 "panel_area": _panel_area(hass, values["device_id"]),
+            }
+        if values["field"] == PANEL_AREAS_FIELD:
+            areas = sorted(
+                (
+                    area.name for area in ar.async_get(hass).async_list_areas()
+                    if len(area.name.encode()) <= REQUEST_LIMITS["area"]
+                ),
+                key=lambda name: (name.casefold(), name),
+            )
+            start = values["cursor"]
+            end = start + values["limit"]
+            return {
+                NATIVE["version_key"]: CATALOG_PROTOCOL_VERSION,
+                "entities": [],
+                "next_cursor": end if end < len(areas) and end <= NATIVE["max_cursor"] else None,
+                "areas": areas[start:end],
             }
         values["area"] = values["area"] or None
         values["device_id"] = values["device_id"] or None
