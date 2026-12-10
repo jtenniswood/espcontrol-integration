@@ -14,9 +14,12 @@ from homeassistant.helpers import entity_registry as er
 from .catalog_model import EntityRecord
 from .const import (
     DEFAULT_CATALOG_LIMIT,
+    DOMAIN,
     ENTITY_RULES,
     MAX_CATALOG_LIMIT,
 )
+from .mirror import mirror_unique_id
+from .runtime import EspControlRuntime
 
 
 def _capabilities(attributes: Mapping[str, Any]) -> tuple[str, ...]:
@@ -97,10 +100,38 @@ def _location(
     return device_name, area.name if area else None
 
 
+def _verified_mirror_source(
+    hass: HomeAssistant,
+    entry: er.RegistryEntry | None,
+    attributes: Mapping[str, Any],
+    registry: er.EntityRegistry,
+) -> str | None:
+    """Check registry ownership and the companion's stable native-source binding."""
+    if entry is None or entry.platform != DOMAIN or entry.config_entry_id is None:
+        return None
+    source_id = attributes.get("source_entity_id")
+    if not isinstance(source_id, str) or (source := registry.async_get(source_id)) is None:
+        return None
+    config_entry = hass.config_entries.async_get_entry(entry.config_entry_id)
+    runtime = getattr(config_entry, "runtime_data", None)
+    if (
+        config_entry is not None
+        and config_entry.domain == DOMAIN
+        and isinstance(runtime, EspControlRuntime)
+        and runtime.sources.sources.get(source.id) == source
+        and source.domain == entry.domain
+        and mirror_unique_id(config_entry, source) == entry.unique_id
+    ):
+        return source.entity_id
+    return None
+
+
 def _record_for_entity(
+    hass: HomeAssistant,
     entity_id: str,
     state: State | None,
     entry: er.RegistryEntry | None,
+    entity_registry: er.EntityRegistry,
     device_registry: dr.DeviceRegistry,
     area_registry: ar.AreaRegistry,
 ) -> EntityRecord:
@@ -121,6 +152,9 @@ def _record_for_entity(
         disabled=bool(entry and entry.disabled_by),
         hidden=bool(entry and entry.hidden_by),
         capabilities=_capabilities(attributes),
+        mirror_source_entity_id=_verified_mirror_source(
+            hass, entry, attributes, entity_registry
+        ),
     )
 
 
@@ -179,9 +213,11 @@ def build_entity_catalog(
     matches = nsmallest(end + 1, matching_keys())
     page = [
         _record_for_entity(
+            hass,
             entity_id,
             hass.states.get(entity_id),
             entity_registry.async_get(entity_id),
+            entity_registry,
             device_registry,
             area_registry,
         ).as_dict()
