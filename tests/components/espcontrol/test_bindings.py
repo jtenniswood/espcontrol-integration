@@ -1,5 +1,8 @@
 """Check a real HA registry against a panel's compact reference response."""
 
+import json
+from urllib.parse import parse_qs, urlsplit
+
 import pytest
 from aiohttp import web
 from homeassistant.helpers import device_registry as dr
@@ -33,7 +36,10 @@ async def test_binding_report_separates_missing_disabled_and_unavailable(
         ],
     }
 
+    reads = []
+
     async def references(request):
+        reads.append(request.method)
         return web.json_response(response)
 
     app = web.Application()
@@ -59,8 +65,34 @@ async def test_binding_report_separates_missing_disabled_and_unavailable(
     assert result["checked"] == 4
     assert [row["status"] for row in result["issues"]] == ["missing", "disabled", "unavailable"]
     assert result["issues"][0]["suggested_entity_id"] == renamed.entity_id
+    link = urlsplit(result["issues"][0]["review_url"])
+    assert link.path == "/" and link.query == ""
+    proposal = json.loads(parse_qs(link.fragment)["binding-repair"][0])
+    assert {key: proposal[key] for key in (
+        "generation", "page", "card", "slot", "field", "entity_id", "replacement",
+    )} == {
+        "generation": 7, "page": 0, "card": 1, "slot": 1, "field": "entity",
+        "entity_id": old_id, "replacement": renamed.entity_id,
+    }
     assert result["issues"][0]["label"] == "Oven"
     assert result["issues"][2]["clock_item"] == "outside"
+    async def prepare(replacement, field="entity"):
+        return await hass.services.async_call(
+            DOMAIN, "prepare_panel_binding_repair", {
+                "device_id": device.id, "card": 1, "field": field,
+                "entity_id": old_id, "replacement": replacement,
+            },
+            blocking=True, return_response=True,
+        )
+
+    assert await prepare(renamed.entity_id) == {"review_url": result["issues"][0]["review_url"]}
+    with pytest.raises(HomeAssistantError, match="existing, enabled"):
+        await prepare(disabled.entity_id)
+    with pytest.raises(HomeAssistantError, match="same type"):
+        await prepare("light.ok")
+    with pytest.raises(HomeAssistantError, match="saved binding changed"):
+        await prepare(renamed.entity_id, field="sensor")
+    assert reads == ["GET", "GET", "GET"]
     response["references"] = [{}]
     with pytest.raises(HomeAssistantError, match="invalid entity"):
         await check()
