@@ -90,3 +90,12 @@ send_panel_reminder:
     wake:
       selector:
         boolean:
+backup_panel_now:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: espcontrol
+list_panels:
+  fields: {}

@@ -57,6 +57,13 @@ def copy_id(hass, panel, source):
     )
 
 
+def mirrored_entries(registry, panel):
+    return [
+        entry for entry in er.async_entries_for_config_entry(registry, panel.entry_id)
+        if entry.translation_key != "last_panel_backup"
+    ]
+
+
 async def test_mirrors_values_metadata_and_device_ownership(hass, panel):
     native = add_native(hass)
     source = add_source(
@@ -151,7 +158,7 @@ async def test_late_discovery_rename_disable_remove_and_reenable(hass, panel, do
     registry.async_remove(renamed.entity_id)
     await hass.async_block_till_done()
     assert hass.states.get(mirror_id).state == "unavailable"
-    assert len(er.async_entries_for_config_entry(registry, panel.entry_id)) == 1
+    assert len(mirrored_entries(registry, panel)) == 1
 
 
 @pytest.mark.parametrize("modern", [True, False])
@@ -281,7 +288,7 @@ async def test_legacy_mirror_migrates_in_place_and_reload_does_not_duplicate(
     await hass.async_block_till_done()
     assert copy_id(hass, panel, source) == legacy.entity_id
     assert hass.states.get(legacy.entity_id).state == "25"
-    assert len(er.async_entries_for_config_entry(registry, panel.entry_id)) == 1
+    assert len(mirrored_entries(registry, panel)) == 1
     assert hass.states.get(source.entity_id).state == "25"
 
 
@@ -322,7 +329,7 @@ async def test_enabling_previously_disabled_source_creates_one_copy(hass, panel)
     hass.states.async_set(source.entity_id, "10")
     await hass.async_block_till_done()
     assert hass.states.get(copy_id(hass, panel, source)).state == "10"
-    assert len(er.async_entries_for_config_entry(registry, panel.entry_id)) == 1
+    assert len(mirrored_entries(registry, panel)) == 1
 
 
 async def test_sensor_refreshes_display_settings_only_when_metadata_changes(hass, panel):
