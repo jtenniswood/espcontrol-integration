@@ -110,3 +110,10 @@ verify_panel_backup:
     date:
       selector:
         date:
+check_panel_bindings:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: espcontrol
