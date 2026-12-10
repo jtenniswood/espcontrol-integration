@@ -21,7 +21,7 @@ jobs:
         include:
           - ha: "2026.8.0"
             requirements: requirements-test-min.txt
-          - ha: "2026.12.0"
+          - ha: "2026.12.1"
             requirements: requirements-test.txt
     steps:
       - uses: actions/checkout@v7
