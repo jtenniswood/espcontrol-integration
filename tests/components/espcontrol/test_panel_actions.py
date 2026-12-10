@@ -5,6 +5,7 @@ from homeassistant.core import Context, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 import pytest
+import voluptuous as vol
 from tests.ha_helpers import MockConfigEntry
 
 from custom_components.espcontrol.const import DOMAIN
@@ -142,3 +143,70 @@ async def test_checked_navigation_prefers_response_without_replaying_legacy(hass
     assert calls[0] == ("first_node_request_open_subpage", folder, context, True)
     assert calls[-1] == ("second_node_navigate", {"target": "home"}, context, False)
     assert all(name != "first_node_open_subpage" for name, *_ in calls)
+
+
+async def test_lists_one_panel_and_targets_the_selected_folder(hass):
+    _, panel = await add_panel(hass, "aa:bb:cc:dd:ee:01", "first-node")
+    _, other = await add_panel(hass, "aa:bb:cc:dd:ee:02", "second-node")
+    pages = [
+        {"key": f"{slot}-abcdef0987654321", "path": f"Home / Rooms [slot {slot}]"}
+        for slot in range(1, 13)
+    ]
+    nested = {"key": "12/2-fedcba1234567890", "path": "Home / Rooms [slot 12] / Nested"}
+    calls = []
+
+    async def listed(call):
+        calls.append((call.service, dict(call.data), call.context))
+        cursor = call.data["cursor"]
+        if cursor == 0:
+            return {"version": 1, "status": "ok", "pages": pages, "next_cursor": 12}
+        if cursor == 12:
+            return {"version": 1, "status": "ok", "pages": [nested], "next_cursor": None}
+        return {"version": 1, "status": "ok", "pages": [nested, nested], "next_cursor": None}
+
+    async def opened(call):
+        calls.append((call.service, dict(call.data), call.context))
+        return {"version": 1, "status": "accepted"}
+
+    async def legacy(call):
+        calls.append((call.service, dict(call.data), call.context))
+
+    hass.services.async_register("esphome", "first_node_list_panel_pages", listed,
+                                 supports_response=SupportsResponse.ONLY)
+    hass.services.async_register("esphome", "first_node_request_open_page", opened,
+                                 supports_response=SupportsResponse.OPTIONAL)
+    hass.services.async_register("esphome", "second_node_open_subpage", legacy)
+    context = Context()
+
+    async def call(action, data=None, *, device=panel):
+        return await hass.services.async_call(
+            DOMAIN, action, {"device_id": device.id, **(data or {})}, blocking=True,
+            return_response=True, context=context,
+        )
+
+    first = await call("list_panel_pages")
+    assert first == {"pages": pages, "next_cursor": 12}
+    assert await call("list_panel_pages", {"cursor": first["next_cursor"]}) == {
+        "pages": [nested], "next_cursor": None,
+    }
+    assert (await call("open_subpage", {"page_key": nested["key"]}))["status"] == "accepted"
+    with pytest.raises(HomeAssistantError, match="unsupported page list"):
+        await call("list_panel_pages", {"cursor": 99})
+    with pytest.raises(HomeAssistantError, match="firmware to list"):
+        await call("list_panel_pages", device=other)
+    with pytest.raises(HomeAssistantError, match="firmware to open"):
+        await call("open_subpage", {"page_key": nested["key"]}, device=other)
+    with pytest.raises(HomeAssistantError, match="page label"):
+        await call("open_subpage")
+    with pytest.raises(vol.Invalid):
+        await call("open_subpage", {"label": "Rooms", "page_key": nested["key"]})
+    with pytest.raises(vol.Invalid):
+        await call("open_subpage", {"page_key": "Rooms"})
+    assert (await call("open_subpage", {"label": "Rooms"}, device=other))["status"] == "dispatched"
+    assert calls == [
+        ("first_node_list_panel_pages", {"cursor": 0}, context),
+        ("first_node_list_panel_pages", {"cursor": 12}, context),
+        ("first_node_request_open_page", {"page_key": nested["key"]}, context),
+        ("first_node_list_panel_pages", {"cursor": 99}, context),
+        ("second_node_open_subpage", {"label": "Rooms"}, context),
+    ]

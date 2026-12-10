@@ -1,5 +1,7 @@
 """Device-targeted wrappers around the panel's registered ESPHome UI actions."""
 
+import re
+
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
@@ -11,6 +13,10 @@ from .const import CONF_DEVICE_ID, DOMAIN
 from .device import ESPHOME_DOMAIN
 
 PAGE_LABEL = vol.All(str, vol.Strip, vol.Length(min=1, max=120))
+SLOT = r"(?:[1-9]|[12][0-9]|3[0-2])"
+PAGE_KEY = re.compile(rf"{SLOT}(?:/{SLOT})?-[0-9a-f]{{16}}")
+MAX_PAGE_CURSOR = 1024
+PAGE_BATCH_SIZE = 12
 # ESPHome persists the verified node name on its config entry in both supported HA versions.
 ESPHOME_NODE_KEY = "device_name"
 
@@ -78,7 +84,21 @@ def async_register_panel_actions(hass: HomeAssistant) -> None:
     async def dispatch(call: ServiceCall) -> dict | None:
         _, prefix = resolve_native_panel(hass, call.data["device_id"])
         data = {key: value for key, value in call.data.items() if key != "device_id"}
-        checked = f"{prefix}_request_{call.service}"
+        if call.service == "list_panel_pages":
+            action = f"{prefix}_list_panel_pages"
+            if (not hass.services.has_service(ESPHOME_DOMAIN, action)
+                    or hass.services.supports_response(ESPHOME_DOMAIN, action) is SupportsResponse.NONE):
+                raise HomeAssistantError("Update the panel firmware to list its configured pages")
+            response = await hass.services.async_call(
+                ESPHOME_DOMAIN, action, data, blocking=True,
+                return_response=True, context=call.context,
+            )
+            return _validated_page_list(response, data["cursor"])
+
+        exact_page = call.service == "open_subpage" and "page_key" in data
+        if call.service == "open_subpage" and not exact_page and "label" not in data:
+            raise HomeAssistantError("Enter a page label or choose a page key")
+        checked = f"{prefix}_request_{'open_page' if exact_page else call.service}"
         if hass.services.has_service(ESPHOME_DOMAIN, checked):
             if hass.services.supports_response(ESPHOME_DOMAIN, checked) is SupportsResponse.NONE:
                 raise HomeAssistantError("The registered panel action does not support navigation results")
@@ -92,6 +112,8 @@ def async_register_panel_actions(hass: HomeAssistant) -> None:
                     or status not in STATUS_MESSAGES):
                 raise HomeAssistantError("The panel returned an unsupported navigation result")
         else:
+            if exact_page:
+                raise HomeAssistantError("Update the panel firmware to open an exact page by key")
             action = call.service
             if action == "return_home":
                 action, data = "navigate", {"target": "home"}
@@ -111,7 +133,10 @@ def async_register_panel_actions(hass: HomeAssistant) -> None:
         return None
 
     for action, fields in (
-        ("open_subpage", {vol.Required("label"): PAGE_LABEL}),
+        ("open_subpage", {
+            vol.Exclusive("label", "page"): PAGE_LABEL,
+            vol.Exclusive("page_key", "page"): vol.All(str, vol.Match(PAGE_KEY.pattern + r"\Z")),
+        }),
         ("open_modal", {vol.Required("entity_id"): cv.entity_id}),
         ("return_home", {}),
     ):
@@ -120,3 +145,45 @@ def async_register_panel_actions(hass: HomeAssistant) -> None:
             schema=vol.Schema({vol.Required("device_id"): cv.string, **fields}),
             supports_response=SupportsResponse.OPTIONAL,
         )
+
+    hass.services.async_register(
+        DOMAIN, "list_panel_pages", dispatch,
+        schema=vol.Schema({
+            vol.Required("device_id"): cv.string,
+            vol.Optional("cursor", default=0): vol.All(
+                vol.Coerce(int), vol.Range(min=0, max=MAX_PAGE_CURSOR),
+            ),
+        }),
+        supports_response=SupportsResponse.ONLY,
+    )
+
+
+def _validated_page_list(response: object, cursor: int) -> dict:
+    invalid = "The panel returned an unsupported page list"
+    if not isinstance(response, dict) or type(response.get("version")) is not int or response["version"] != 1:
+        raise HomeAssistantError(invalid)
+    if response.get("status") == "not_ready":
+        raise HomeAssistantError("The panel layout is not ready. Try again after it has started")
+    if response.get("status") != "ok" or "next_cursor" not in response:
+        raise HomeAssistantError(invalid)
+    pages = response.get("pages")
+    following = response["next_cursor"]
+    if not isinstance(pages, list) or len(pages) > PAGE_BATCH_SIZE:
+        raise HomeAssistantError(invalid)
+    if following is not None and (
+        type(following) is not int or len(pages) != PAGE_BATCH_SIZE
+        or following != cursor + len(pages) or following > MAX_PAGE_CURSOR
+    ):
+        raise HomeAssistantError(invalid)
+    found = []
+    keys = set()
+    for page in pages:
+        if not isinstance(page, dict):
+            raise HomeAssistantError(invalid)
+        key, path = page.get("key"), page.get("path")
+        if (not isinstance(key, str) or not PAGE_KEY.fullmatch(key) or key in keys
+                or not isinstance(path, str) or not path or len(path.encode()) > 255):
+            raise HomeAssistantError(invalid)
+        keys.add(key)
+        found.append({"key": key, "path": path})
+    return {"pages": found, "next_cursor": following}
