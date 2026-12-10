@@ -17,7 +17,7 @@ from .migrations import async_migrate_entry  # noqa: F401 -- HA lifecycle entry 
 from .panel_actions import async_register_panel_actions
 from .reminders import async_register_reminders
 from .retained_reminders import REMINDER_CLEANUP, REMINDER_DISPATCH, RetainedReminderQueue, reminder_store
-from .runtime import EspControlRuntime
+from .runtime import EspControlRuntime, async_delete_native_link_issue
 from .services import async_register_catalog_action
 
 type EspControlConfigEntry = ConfigEntry[EspControlRuntime]
@@ -80,5 +80,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: EspControlConfigEntry) 
 
 async def async_remove_entry(hass: HomeAssistant, entry: EspControlConfigEntry) -> None:
     await reminder_store(hass, entry).async_remove()
+    async_delete_native_link_issue(hass, entry.entry_id)
     if legacy := hass.data.get(DOMAIN):
         legacy.async_revoke(entry.data[CONF_DEVICE_ID])

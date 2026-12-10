@@ -7,12 +7,15 @@ from http import HTTPStatus
 
 from aiohttp import ClientError, ClientResponse, ClientTimeout
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CoreState, HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.util import dt as dt_util
 
 from .backup import PanelBackup
-from .device import webserver_url
+from .const import DOMAIN
+from .device import mac_from_entry, webserver_url
 from .tracker import NativeSourceTracker
 
 # The firmware returns a few short strings and a restart flag. Leave room for
@@ -31,6 +34,18 @@ async def _read_identity(response: ClientResponse) -> dict | None:
     return payload if isinstance(payload, dict) else None
 
 
+NATIVE_LINK_ISSUE = "missing_native_link"
+NATIVE_LINK_GRACE = timedelta(minutes=2)
+WEB_PROBE_INTERVAL = timedelta(minutes=1)
+LINK_GUIDE = "https://espcontrol.app/getting-started/troubleshooting#home-assistant-reports-a-missing-esphome-link"
+
+
+@callback
+def async_delete_native_link_issue(hass: HomeAssistant, entry_id: str) -> None:
+    """Clear a repair when the link is restored or this entry is removed."""
+    ir.async_delete_issue(hass, DOMAIN, f"{NATIVE_LINK_ISSUE}_{entry_id}")
+
+
 class EspControlRuntime:
     """Owned by ConfigEntry.runtime_data; every subscription ends on unload."""
 
@@ -39,6 +54,12 @@ class EspControlRuntime:
     ) -> None:
         self.hass = hass
         self._entry = entry
+        mac = mac_from_entry(entry)
+        self._expected_suffix = mac.replace(":", "")[-4:] if mac else None
+        self._missing_link_since: datetime | None = None
+        self._missing_link_samples = 0
+        self._link_issue_reported = False
+        self._active = False
         self.host = host
         self.web_port = web_port
         self.web_available: bool | None = None
@@ -53,9 +74,11 @@ class EspControlRuntime:
 
     @callback
     def async_start(self) -> None:
+        self._active = True
         self.sources.async_start()
+        self.sources.async_subscribe(self._async_handle_native_link)
         self._unsubscribe_probe = async_track_time_interval(
-            self.hass, self._schedule_probe, timedelta(seconds=60)
+            self.hass, self._schedule_probe, WEB_PROBE_INTERVAL
         )
         self._schedule_probe()
 
@@ -72,13 +95,61 @@ class EspControlRuntime:
 
     @callback
     def async_stop(self) -> None:
+        self._active = False
         self.sources.async_stop()
+        if self._entry.disabled_by is not None:
+            async_delete_native_link_issue(self.hass, self._entry.entry_id)
         if self._unsubscribe_probe is not None:
             self._unsubscribe_probe()
             self._unsubscribe_probe = None
         if self._probe_task is not None:
             self._probe_task.cancel()
             self._probe_task = None
+
+    @callback
+    def _async_handle_native_link(self) -> None:
+        if self.sources.device_id is not None:
+            self._missing_link_since = None
+            self._missing_link_samples = 0
+            self._link_issue_reported = False
+            async_delete_native_link_issue(self.hass, self._entry.entry_id)
+
+    @callback
+    def _async_check_native_link(self) -> None:
+        suffix = self.identity.get("mac_suffix") if self.identity else None
+        if (
+            self.hass.state is not CoreState.running
+            or self.sources.device_id is not None
+            or not self._expected_suffix
+            or not isinstance(suffix, str)
+            or suffix.lower() != self._expected_suffix
+        ):
+            # An unverified response resets the evidence for opening a new
+            # issue. A previously confirmed missing link still needs action.
+            self._missing_link_since = None
+            self._missing_link_samples = 0
+            return
+
+        observed_at = dt_util.utcnow()
+        if self._missing_link_since is None:
+            self._missing_link_since = observed_at
+        self._missing_link_samples += 1
+        if (
+            not self._link_issue_reported
+            and self._missing_link_samples >= 3
+            and observed_at - self._missing_link_since >= NATIVE_LINK_GRACE
+        ):
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                f"{NATIVE_LINK_ISSUE}_{self._entry.entry_id}",
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=NATIVE_LINK_ISSUE,
+                translation_placeholders={"panel": self._entry.title},
+                learn_more_url=LINK_GUIDE,
+            )
+            self._link_issue_reported = True
 
     async def async_probe(self) -> bool:
         """Publish a complete result only after the web request finishes."""
@@ -102,4 +173,6 @@ class EspControlRuntime:
         self.identity = identity
         self.web_auth_required = auth_required
         self.web_available = auth_required or identity is not None
+        if self._active:
+            self._async_check_native_link()
         return self.web_available
