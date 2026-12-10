@@ -1,7 +1,7 @@
 """Exercise panel exports through HA options, timers and a real HTTP client."""
 
 from datetime import timedelta
-from hashlib import md5
+from hashlib import md5, sha256
 import json
 from urllib.request import parse_http_list, parse_keqv_list
 
@@ -36,14 +36,47 @@ def test_native_export_keeps_exact_bytes_and_rotates_only_this_panel(tmp_path, v
     raw = export(version)
     for day in range(1, 10):
         backup._save_export(directory / f"2026-12-{day:02}.json", raw, None)
-    paths = sorted(directory.iterdir())
+    paths = sorted(directory.glob("*.json"))
     assert [path.name for path in paths] == [f"2026-12-{day:02}.json" for day in range(3, 10)]
     assert paths[-1].read_bytes() == raw
     assert paths[-1].stat().st_mode & 0o077 == 0
+    sidecars = sorted((directory / "integrity").iterdir())
+    assert [path.name for path in sidecars] == [path.name for path in paths]
+    assert sidecars[-1].stat().st_mode & 0o077 == 0
+    assert backup._verify_export(paths[-1]) == {
+        "file": paths[-1].name, "status": "verified", "sha256": sha256(raw).hexdigest(),
+        "format_version": version, "document_version": version - 1,
+    }
     for bad in (b"{}", raw[:-10], raw.replace(b"RVBD", b"AAAA"), raw.replace(b"eeff", b"dead")):
         with pytest.raises(ValueError):
             backup._save_export(paths[-1], bad, "aa:bb:cc:dd:ee:ff")
         assert paths[-1].read_bytes() == raw
+
+
+def test_checksum_survives_interrupted_same_day_replacement(tmp_path, monkeypatch):
+    path = tmp_path / "2026-12-01.json"
+    original, replacement = export(2), export(3)
+    path.write_bytes(original)
+    assert backup._verify_export(path) == {"file": path.name, "status": "unrecorded"}
+
+    backup._save_export(path, original, None)
+    write = backup.write_utf8_file_atomic
+
+    def interrupted(filename, content, **kwargs):
+        if filename == str(path):
+            raise backup.WriteError("Simulated disk full after checksum staging")
+        write(filename, content, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(backup, "write_utf8_file_atomic", interrupted)
+        with pytest.raises(backup.WriteError):
+            backup._save_export(path, replacement, None)
+    assert path.read_bytes() == original
+    assert backup._verify_export(path)["sha256"] == sha256(original).hexdigest()
+    backup._save_export(path, replacement, None)
+    assert backup._verify_export(path)["document_version"] == 2
+    path.write_bytes(replacement + b" ")
+    assert backup._verify_export(path) == {"file": path.name, "status": "mismatch"}
 
 
 async def test_schedule_recovery_restart_and_disable(hass, tmp_path, freezer, socket_enabled, aiohttp_server):

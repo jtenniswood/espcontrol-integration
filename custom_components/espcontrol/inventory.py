@@ -54,19 +54,35 @@ def async_register_inventory_actions(hass: HomeAssistant) -> None:
             })
         return {"panels": sorted(panels, key=lambda panel: (panel["name"].casefold(), panel["device_id"]))}
 
-    async def backup_now(call: ServiceCall) -> dict:
+    def backup_for(device_id):
         for entry, device in matching_panels():
-            if device.id != call.data["device_id"]:
-                continue
-            try:
-                return await entry.runtime_data.backup.async_snapshot(force=True)
-            except BACKUP_ERRORS as err:
-                raise HomeAssistantError(f"Panel backup failed: {backup_error_reason(err)}") from None
+            if device.id == device_id:
+                return entry.runtime_data.backup
         raise HomeAssistantError("Choose a configured EspControl panel")
+
+    async def backup_now(call: ServiceCall) -> dict:
+        backup = backup_for(call.data["device_id"])
+        try:
+            return await backup.async_snapshot(force=True)
+        except BACKUP_ERRORS as err:
+            raise HomeAssistantError(f"Panel backup failed: {backup_error_reason(err)}") from None
+
+    async def verify_backup(call: ServiceCall) -> dict:
+        backup = backup_for(call.data["device_id"])
+        try:
+            return await backup.async_verify(call.data.get("date"))
+        except BACKUP_ERRORS as err:
+            raise HomeAssistantError(f"Could not verify the panel backup: {backup_error_reason(err)}") from None
 
     async_register_admin_service(hass, DOMAIN, "list_panels", list_panels, supports_response=SupportsResponse.ONLY)
     async_register_admin_service(
         hass, DOMAIN, "backup_panel_now", backup_now,
         schema=vol.Schema({vol.Required("device_id"): cv.string}),
+        supports_response=SupportsResponse.ONLY,
+    )
+
+    async_register_admin_service(
+        hass, DOMAIN, "verify_panel_backup", verify_backup,
+        schema=vol.Schema({vol.Required("device_id"): cv.string, vol.Optional("date"): cv.date}),
         supports_response=SupportsResponse.ONLY,
     )

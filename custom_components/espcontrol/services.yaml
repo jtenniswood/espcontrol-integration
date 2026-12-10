@@ -99,3 +99,14 @@ backup_panel_now:
           integration: espcontrol
 list_panels:
   fields: {}
+
+verify_panel_backup:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: espcontrol
+    date:
+      selector:
+        date:

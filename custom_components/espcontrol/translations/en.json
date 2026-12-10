@@ -89,6 +89,20 @@
     "list_panels": {
       "name": "List panels",
       "description": "Show installed EspControl panels, connection status, firmware and last successful backup."
+    },
+    "verify_panel_backup": {
+      "name": "Verify panel backup",
+      "description": "Check a saved backup against the checksum recorded when it was downloaded.",
+      "fields": {
+        "device_id": {
+          "name": "Panel",
+          "description": "Select the EspControl panel."
+        },
+        "date": {
+          "name": "Backup date",
+          "description": "Leave blank to check the most recent saved backup."
+        }
+      }
     }
   },
   "config": {
