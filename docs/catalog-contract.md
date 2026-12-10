@@ -1,8 +1,8 @@
-# Catalog contract 1.0.0
+# Catalog contract 1.1.0
 
 Generated from `protocol/catalog-v1.json`; edit the source and run `python3 scripts/generate_contract.py`.
 
-Wire version: 1. SHA-256: `b67fceeb7f9c9c207c1cf63585debd7b4adf655f8e5d46acb954a35f36fd0234`.
+Wire version: 1. SHA-256: `49a07c96ffe8f38fb106e18f58ce2a0a4471f88e404839d3792b1806f0a1e2a4`.
 
 ## Transport compatibility
 
@@ -30,6 +30,8 @@ Sort by case-folded friendly name, then exact entity ID. Cursor is an offset, no
 | disabled | boolean |
 | hidden | boolean |
 | capabilities | string[] |
+
+The optional native `field=panel_room` request uses `device_id` for the panel MAC. It returns the usual envelope with no entities and `panel_area` set to the exact area name or null. The native ESPHome device's assigned area takes precedence, with the EspControl device area as a fallback. An older integration omits `panel_area`; use all rooms in that case. Ordinary searches are unchanged.
 
 Raw states, arbitrary attributes, camera URLs and credentials are excluded.
 

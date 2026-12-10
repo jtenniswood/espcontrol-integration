@@ -6,11 +6,14 @@ from collections.abc import Callable
 
 import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
 
 from .catalog import build_entity_catalog
-from .catalog_contract import CATALOG_PROTOCOL_VERSION, REQUEST_LIMITS, TRANSPORTS
+from .catalog_contract import CATALOG_PROTOCOL_VERSION, PANEL_ROOM_FIELD, REQUEST_LIMITS, TRANSPORTS
 from .const import DOMAIN, SERVICE_SEARCH_ENTITIES
+from .device import find_esphome_device, parse_mac
 
 NATIVE = TRANSPORTS["native"]
 
@@ -45,6 +48,20 @@ SEARCH_SCHEMA = vol.Schema(
 )
 
 
+def _panel_area(hass: HomeAssistant, device_id: str) -> str | None:
+    """Read the live area assignment for the panel's stable MAC identity."""
+    if (mac := parse_mac(device_id)) is None:
+        return None
+    native = find_esphome_device(hass, mac)
+    area_id = native.area_id if native else None
+    if area_id is None:
+        companions = dr.async_get(hass).async_get_devices(identifiers={(DOMAIN, mac)})
+        if len(companions) == 1:
+            area_id = companions[0].area_id
+    area = ar.async_get(hass).async_get_area(area_id) if area_id else None
+    return area.name if area and len(area.name.encode()) <= REQUEST_LIMITS["area"] else None
+
+
 @callback
 def async_register_catalog_action(
     hass: HomeAssistant, observe_query: Callable[[str], None] | None = None,
@@ -53,6 +70,13 @@ def async_register_catalog_action(
 
     async def search_entities(call: ServiceCall) -> dict:
         values = dict(call.data)
+        if values["field"] == PANEL_ROOM_FIELD:
+            return {
+                NATIVE["version_key"]: CATALOG_PROTOCOL_VERSION,
+                "entities": [],
+                "next_cursor": None,
+                "panel_area": _panel_area(hass, values["device_id"]),
+            }
         values["area"] = values["area"] or None
         values["device_id"] = values["device_id"] or None
         entities, cursor = build_entity_catalog(hass, **values)
