@@ -2,6 +2,9 @@ name: Test integration
 
 on:
   push:
+    # The release workflow calls this matrix for pushes to main.
+    branches-ignore: [main]
+    tags: ['**']
   pull_request:
   workflow_call:
     inputs:
