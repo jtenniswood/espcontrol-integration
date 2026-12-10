@@ -1,5 +1,7 @@
 """Exercise mirrored sensors through real HA platforms and registries."""
 
+from unittest.mock import patch
+
 import pytest
 from homeassistant.components.sensor import async_rounded_state
 from homeassistant.const import EntityCategory
@@ -232,6 +234,7 @@ async def test_whole_number_display_preserves_measurements(
     [
         ("192.0.2.10", {}),
         ("2026-09-22T10:00:00+00:00", {"device_class": "timestamp"}),
+        ("2026-09-22T10:00:00+00:00", {"device_class": "uptime"}),
         ("2026-09-22", {"device_class": "date"}),
         ("ready", {"device_class": "enum", "options": ["ready", "busy"]}),
         (
@@ -320,3 +323,76 @@ async def test_enabling_previously_disabled_source_creates_one_copy(hass, panel)
     await hass.async_block_till_done()
     assert hass.states.get(copy_id(hass, panel, source)).state == "10"
     assert len(er.async_entries_for_config_entry(registry, panel.entry_id)) == 1
+
+
+async def test_sensor_refreshes_display_settings_only_when_metadata_changes(hass, panel):
+    source = add_source(hass, add_native(hass))
+    hass.states.async_set(source.entity_id, "10", {"unit_of_measurement": "%"})
+    assert await hass.config_entries.async_setup(panel.entry_id)
+    await hass.async_block_till_done()
+    mirror_id = copy_id(hass, panel, source)
+    mirror = hass.data["sensor"].get_entity(mirror_id)
+    with patch.object(
+        mirror, "async_registry_entry_updated", wraps=mirror.async_registry_entry_updated
+    ) as refresh:
+        for value in range(11, 31):
+            hass.states.async_set(
+                source.entity_id, str(value), {"unit_of_measurement": "%"}
+            )
+        await hass.async_block_till_done()
+        refresh.assert_not_called()
+        assert float(hass.states.get(mirror_id).state) == 30
+
+        hass.states.async_set(source.entity_id, "19.5", {"unit_of_measurement": "°C"})
+        await hass.async_block_till_done()
+        assert refresh.called
+        registry = er.async_get(hass)
+        options = registry.async_get(mirror_id).options.get("sensor", {})
+        assert "suggested_display_precision" not in options
+        refresh.reset_mock()
+
+        hass.states.async_set(
+            source.entity_id,
+            "19.5",
+            {"unit_of_measurement": "°C", "device_class": "temperature"},
+        )
+        await hass.async_block_till_done()
+        assert refresh.called
+        assert hass.states.get(mirror_id).attributes["device_class"] == "temperature"
+
+
+async def test_reenabled_sensor_refreshes_units_without_new_state_event(hass, panel):
+    source = add_source(hass, add_native(hass))
+    hass.states.async_set(source.entity_id, "10")
+    assert await hass.config_entries.async_setup(panel.entry_id)
+    await hass.async_block_till_done()
+    mirror_id = copy_id(hass, panel, source)
+    registry = er.async_get(hass)
+    registry.async_update_entity(
+        source.entity_id, disabled_by=er.RegistryEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
+    hass.states.async_set(source.entity_id, "45.7", {"unit_of_measurement": "%"})
+    await hass.async_block_till_done()
+    registry.async_update_entity(source.entity_id, disabled_by=None)
+    await hass.async_block_till_done()
+    state = hass.states.get(mirror_id)
+    assert float(state.state) == 45.7
+    assert async_rounded_state(hass, mirror_id, state) == "46"
+
+
+@pytest.mark.parametrize("device_class", ["timestamp", "uptime"])
+async def test_invalid_time_does_not_leave_stale_mirror(hass, panel, device_class):
+    source = add_source(hass, add_native(hass))
+    attributes = {"device_class": device_class}
+    hass.states.async_set(source.entity_id, "2026-09-22T10:00:00+00:00", attributes)
+    assert await hass.config_entries.async_setup(panel.entry_id)
+    await hass.async_block_till_done()
+    mirror_id = copy_id(hass, panel, source)
+    for invalid in ("2026-09-22T10:00:00", "2026-02-30T11:00:00+00:00"):
+        hass.states.async_set(source.entity_id, invalid, attributes)
+        await hass.async_block_till_done()
+        assert hass.states.get(mirror_id).state == "unknown"
+        hass.states.async_set(source.entity_id, "2026-09-22T11:00:00+00:00", attributes)
+        await hass.async_block_till_done()
+        assert hass.states.get(mirror_id).state == "2026-09-22T11:00:00+00:00"

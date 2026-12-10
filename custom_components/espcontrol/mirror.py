@@ -44,6 +44,7 @@ class EspControlMirror(Entity):
         self._attr_entity_category = source.entity_category
         self._unsubscribe_source: Callable[[], None] | None = None
         self._listening = False
+        self._writing_state: State | None = None
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -62,6 +63,8 @@ class EspControlMirror(Entity):
     def _state(self) -> State | None:
         if self._source is None:
             return None
+        if self._writing_state is not None:
+            return self._writing_state
         return self.hass.states.get(self._source.entity_id)
 
     def source_attribute(self, name: str, default: Any = None) -> Any:
@@ -121,7 +124,7 @@ class EspControlMirror(Entity):
             self._attr_entity_category = source.entity_category
         if self._listening:
             self._subscribe()
-            self.async_write_ha_state()
+            self._source_updated()
 
     @callback
     def _subscribe(self) -> None:
@@ -134,8 +137,15 @@ class EspControlMirror(Entity):
             )
 
     @callback
-    def _source_updated(self, _event: Event) -> None:
-        self.async_write_ha_state()
+    def _source_updated(self, _event: Event | None = None) -> None:
+        """Publish the current source on a state event or registry rebind."""
+        # HA reads several properties for a single write. Share one live lookup
+        # only during that synchronous write so controls never use cached state.
+        self._writing_state = self._state()
+        try:
+            self.async_write_ha_state()
+        finally:
+            self._writing_state = None
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
