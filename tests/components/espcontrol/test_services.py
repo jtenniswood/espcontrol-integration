@@ -5,12 +5,15 @@ from unittest.mock import patch
 
 import pytest
 import voluptuous as vol
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
-from test_mirror import add_native, add_source
+from test_mirror import MAC, add_native, add_source
+from tests.ha_helpers import MockConfigEntry
 
 from custom_components.espcontrol import catalog
-from custom_components.espcontrol.catalog_contract import METADATA_FIELDS
+from custom_components.espcontrol.catalog_contract import METADATA_FIELDS, PANEL_ROOM_FIELD
 
 
 @pytest.fixture
@@ -143,3 +146,33 @@ async def test_device_search_includes_only_matching_registry_entries(hass, catal
         source.entity_id,
     ]
     assert page["entities"][0]["disabled"] and not page["entities"][0]["available"]
+
+
+async def test_room_lookup_follows_live_device_assignment(hass, catalog_action):
+    areas = ar.async_get(hass)
+    devices = dr.async_get(hass)
+    kitchen = areas.async_get_or_create("Kitchen")
+    office = areas.async_get_or_create("Office")
+    _, panel = add_native(hass)
+    _, other_panel = add_native(hass, "22:33:44:55:66:77")
+    devices.async_update_device(other_panel.id, area_id=office.id)
+
+    async def lookup(mac=MAC):
+        return await catalog_action(field=PANEL_ROOM_FIELD, device_id=mac)
+
+    assert await lookup() == {
+        "protocol_version": 1, "entities": [], "next_cursor": None, "panel_area": None,
+    }
+    companion = MockConfigEntry(domain="espcontrol")
+    companion.add_to_hass(hass)
+    companion_device = devices.async_get_or_create(
+        config_entry_id=companion.entry_id, identifiers={("espcontrol", MAC)},
+    )
+    devices.async_update_device(companion_device.id, area_id=office.id)
+    assert (await lookup())["panel_area"] == "Office"
+    devices.async_update_device(panel.id, area_id=kitchen.id)
+    assert (await lookup(MAC.replace(":", "").upper()))["panel_area"] == "Kitchen"
+    areas.async_update(kitchen.id, name="Kitchen and dining")
+    assert (await lookup())["panel_area"] == "Kitchen and dining"
+    assert (await lookup("22:33:44:55:66:77"))["panel_area"] == "Office"
+    assert (await lookup("invalid"))["panel_area"] is None
