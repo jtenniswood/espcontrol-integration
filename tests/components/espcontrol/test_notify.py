@@ -68,8 +68,8 @@ class NativePanel:
 
     def advertise(
         self,
-        name="send_notification",
-        fields=("message", "title", "message_id"),
+        name="send_quiet_notification",
+        fields=("message", "title"),
         message_type=UserServiceArgType.STRING,
     ):
         action = UserService(
@@ -124,16 +124,24 @@ async def test_device_target_sends_title_and_respects_panel_defaults(hass):
 
     await send(hass, target.entity_id, "Dinner is ready", title="Kitchen timer")
     native.client.execute_service.assert_awaited_once_with(
-        action, {"message": "Dinner is ready", "title": "Kitchen timer", "message_id": ""}
+        action, {"message": "Dinner is ready", "title": "Kitchen timer"}
     )
     first_notification = hass.states.get(target.entity_id).state
     native.client.execute_service.reset_mock()
     await send(hass, target.entity_id, "No title")
     native.client.execute_service.assert_awaited_once_with(
-        action, {"message": "No title", "title": "", "message_id": ""}
+        action, {"message": "No title", "title": ""}
     )
     assert hass.states.get(target.entity_id).state >= first_notification
     foreign.client.execute_service.assert_not_awaited()
+
+    native.client.execute_service.reset_mock()
+    for invalid in ("  ", "洗" * 129):
+        with pytest.raises(HomeAssistantError, match="up to 384 UTF-8 bytes"):
+            await send(hass, target.entity_id, invalid)
+    with pytest.raises(HomeAssistantError, match="up to 96 bytes"):
+        await send(hass, target.entity_id, "Laundry", title="a" * 97)
+    native.client.execute_service.assert_not_awaited()
 
     native.client.execute_service.side_effect = APIConnectionError("offline")
     last_notification = hass.states.get(target.entity_id).state
@@ -150,6 +158,10 @@ async def test_target_tracks_late_action_and_connection_without_duplicate(hass):
     assert registry.async_get("notify.kitchen") is None
 
     native = NativePanel(hass)
+    legacy = native.advertise("send_notification", ("message", "title", "message_id"))
+    await hass.async_block_till_done()
+    assert registry.async_get("notify.kitchen") is None
+    native.remove(legacy)
     incompatible = native.advertise(fields=("message",))
     await hass.async_block_till_done()
     assert registry.async_get("notify.kitchen") is None
@@ -177,7 +189,7 @@ async def test_target_tracks_late_action_and_connection_without_duplicate(hass):
     await hass.async_block_till_done()
     await send(hass, target.entity_id, "Back online")
     native.client.execute_service.assert_awaited_once_with(
-        action, {"message": "Back online", "title": "", "message_id": ""}
+        action, {"message": "Back online", "title": ""}
     )
 
     assert await hass.config_entries.async_unload(entry.entry_id)
@@ -192,8 +204,8 @@ async def test_target_tracks_late_action_and_connection_without_duplicate(hass):
 @pytest.mark.parametrize(
     ("fields", "message_type"),
     [
-        (("message", "title", "message_id"), UserServiceArgType.INT),
-        (("message", "title", "message_id", "title"), UserServiceArgType.STRING),
+        (("message", "title"), UserServiceArgType.INT),
+        (("message", "title", "title"), UserServiceArgType.STRING),
     ],
 )
 async def test_incompatible_action_is_not_a_target(hass, fields, message_type):
@@ -230,7 +242,7 @@ async def test_native_reload_without_service_events_rebinds_target(hass):
     assert hass.states.get(target.entity_id).state != STATE_UNAVAILABLE
     await send(hass, target.entity_id, "After reload")
     replacement.client.execute_service.assert_awaited_once_with(
-        action, {"message": "After reload", "title": "", "message_id": ""}
+        action, {"message": "After reload", "title": ""}
     )
     native.client.execute_service.assert_not_awaited()
     assert await hass.config_entries.async_unload(entry.entry_id)
