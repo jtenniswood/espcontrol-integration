@@ -1,57 +1,107 @@
 name: Release verified integration
 
 on:
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing version tag to validate and release
-        required: true
-        type: string
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
+# Keep successive main pushes queued so each tested commit gets its own release.
+concurrency:
+  group: espcontrol-release-${{ github.ref }}
+  queue: max
+
 jobs:
-  source:
+  compatibility:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/test.yml
+    with:
+      source_ref: ${{ github.sha }}
+
+  package:
+    name: Build HACS ZIP
     runs-on: [self-hosted, linux]
     outputs:
-      revision: ${{ steps.pin.outputs.revision }}
+      version: ${{ steps.build.outputs.version }}
+      filename: ${{ steps.build.outputs.filename }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.tag }}
-      - id: pin
-        run: echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-  compatibility:
-    needs: source
-    uses: ./.github/workflows/test.yml
-    with:
-      source_ref: ${{ needs.source.outputs.revision }}
+          persist-credentials: false
+      - name: Package the integration
+        id: build
+        run: |
+          package_dir="$(mktemp -d)"
+          trap 'rm -rf "$package_dir"' EXIT
+          git archive HEAD:custom_components/espcontrol | tar -xf - -C "$package_dir"
+          cp LICENSE "$package_dir/"
+
+          manifest="$package_dir/manifest.json"
+          series="$(jq -er '.version | capture("^(?<series>[0-9]+\\.[0-9]+)\\.[0-9]+$").series' "$manifest")"
+          version="$series.$GITHUB_RUN_NUMBER"
+          jq --arg version "$version" '.version = $version' "$manifest" > "$manifest.tmp"
+          mv "$manifest.tmp" "$manifest"
+
+          filename="$(jq -er 'select(.zip_release == true) | .filename | select(test("^[a-z0-9_-]+\\.zip$"))' hacs.json)"
+          archive="$RUNNER_TEMP/$filename"
+          (cd "$package_dir" && python3 -m zipfile -c "$archive" .)
+          unzip -tq "$archive"
+          unzip -p "$archive" manifest.json | jq -e --arg version "$version" '.version == $version'
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "filename=$filename" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: espcontrol-integration
+          path: ${{ runner.temp }}/${{ steps.build.outputs.filename }}
+          if-no-files-found: error
+          overwrite: true
+
   publish:
-    needs: [source, compatibility]
+    name: Publish GitHub release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [compatibility, package]
     runs-on: [self-hosted, linux]
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
-          ref: ${{ needs.source.outputs.revision }}
-          fetch-depth: 0
-      - name: Check tag and package the tested revision
-        env:
-          RELEASE_TAG: ${{ inputs.tag }}
-          TESTED_REVISION: ${{ needs.source.outputs.revision }}
-        run: |
-          test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$TESTED_REVISION"
-          python3 - <<'PY'
-          import json, os
-          from pathlib import Path
-          manifest = json.loads(Path("custom_components/espcontrol/manifest.json").read_text())
-          assert os.environ["RELEASE_TAG"].removeprefix("v") == manifest["version"]
-          PY
-          git archive --format=zip --output=espcontrol-integration.zip HEAD custom_components hacs.json LICENSE protocol docs README.md
-      - name: Publish after compatibility checks
+          name: espcontrol-integration
+          path: ${{ runner.temp }}/release
+      - name: Publish the tested commit with release notes
+        working-directory: ${{ runner.temp }}/release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.tag }}
-        run: gh release create "$RELEASE_TAG" espcontrol-integration.zip --verify-tag --generate-notes
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.package.outputs.version }}
+          FILENAME: ${{ needs.package.outputs.filename }}
+        run: |
+          tag_commit="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$VERSION" \
+            --jq ".[] | select(.ref == \"refs/tags/$VERSION\") | .object.sha")"
+          if [[ -n "$tag_commit" && "$tag_commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $VERSION already references a different commit."
+            exit 1
+          fi
+
+          if release="$(gh release view "$VERSION" --json isDraft,targetCommitish)"; then
+            if [[ "$(jq -r '.targetCommitish' <<< "$release")" != "$GITHUB_SHA" ]]; then
+              echo "::error::Release $VERSION already targets a different commit."
+              exit 1
+            fi
+            if [[ "$(jq -r '.isDraft' <<< "$release")" == false ]]; then
+              echo "Release $VERSION is already published."
+              exit 0
+            fi
+          else
+            gh release create "$VERSION" --target "$GITHUB_SHA" \
+              --title "$VERSION" --generate-notes --draft
+          fi
+          gh release upload "$VERSION" "$FILENAME" --clobber
+          gh release edit "$VERSION" --draft=false

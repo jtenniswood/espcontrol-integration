@@ -109,11 +109,14 @@ C++ and documentation. Keep shared fixture expectations independently reviewed.
 Firmware vendors the generated files and fixtures from an exact integration commit;
 its contract check rejects edits to the vendored files.
 
-The **Release verified integration** workflow accepts an existing version tag,
-pins its commit, runs both compatibility environments, checks the tag matches the
-manifest version, and only then publishes the tagged package. Creating a release
-manually bypasses these checks; use the workflow. No release is published by an
-ordinary push or pull request.
+Each push to `main`, including a merged pull request, publishes a GitHub release
+after both Home Assistant compatibility checks pass. The **Release verified
+integration** workflow takes the major and minor version from the integration
+manifest and uses its run number as the patch version. For example, run 42 with
+manifest version `0.2.0` produces tag `0.2.42`. HACS installs the attached
+`espcontrol-integration.zip`, whose manifest contains that same version.
+Pull requests build a preview ZIP and consume a run number, so published versions
+can have gaps. To retry a failed release, rerun the workflow for that commit.
 
 See [architecture and maintenance](docs/architecture.md) for ownership boundaries
 and [compatibility](docs/compatibility.md) for the test matrix and hardware checks.

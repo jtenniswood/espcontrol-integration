@@ -21,6 +21,7 @@ def _entry(
     hidden_by: str | None = None,
 ) -> SimpleNamespace:
     return SimpleNamespace(
+        platform="demo",
         name=name,
         original_name=None,
         device_id=device_id,

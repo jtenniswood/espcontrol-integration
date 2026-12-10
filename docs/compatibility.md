@@ -50,9 +50,9 @@ The documented panel at `192.168.6.102` answered a read-only identity request on
 or catalog capabilities. This does not establish a complete firmware inventory
 or satisfy the removal gate. No firmware was flashed during this implementation.
 
-Use the release workflow to run both environments against the same tagged commit
-before publication. When raising the minimum or updating current HA, update the
-matrix, pinned requirements, HACS minimum, and tests together.
+The release workflow runs both environments against the commit pushed to `main`
+before publishing its numbered release. When raising the minimum or updating
+current HA, update the matrix, pinned requirements, HACS minimum, and tests together.
 
 Both environments pin Home Assistant and its matching test plugin. The minimum
 environment uses the legacy plugin because the official Home Assistant plugin
