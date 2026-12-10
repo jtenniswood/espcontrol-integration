@@ -2,7 +2,8 @@
 
 import asyncio
 import base64
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 import json
 import logging
 from pathlib import Path
@@ -12,6 +13,7 @@ from aiohttp import ClientError, ClientTimeout, DigestAuthMiddleware
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 from homeassistant.util.file import WriteError, write_utf8_file_atomic
@@ -28,7 +30,7 @@ class ExportError(ValueError):
     """An export failure safe to describe in the HA log."""
 
 
-def _save_export(path: Path, content: bytearray, mac: str | None) -> None:
+def _save_export(path: Path, content: bytearray, mac: str | None) -> dict:
     """Check the complete export before publishing the original bytes."""
     data = json.loads(content)
     if not isinstance(data, dict) or data.get("format") != "espcontrol.backup":
@@ -66,26 +68,50 @@ def _save_export(path: Path, content: bytearray, mac: str | None) -> None:
     dated = sorted(path.parent.glob("[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].json"))
     for old in dated[:-KEEP_EXPORTS]:
         old.unlink(missing_ok=True)
+    return {"file": path.name, "format_version": version, "sha256": sha256(content).hexdigest()}
 
 
-def start_daily_backups(hass: HomeAssistant, entry: ConfigEntry, host: str, port: int) -> None:
-    """Try on enable/startup and hourly until today's snapshot exists."""
-    directory = Path(hass.config.path("espcontrol_backups", entry.entry_id))
-    url = f"{webserver_url(host, port)}/api/v1/backup"
-    task: asyncio.Task | None = None
+class PanelBackup:
+    """Own the lock, saved snapshots and update signal for one panel."""
 
-    async def run() -> None:
-        path = directory / f"{dt_util.now().date().isoformat()}.json"
-        try:
-            if await hass.async_add_executor_job(path.is_file):
-                return
-            username = entry.options.get(CONF_BACKUP_USERNAME)
-            middleware = (
-                (DigestAuthMiddleware(username, entry.options[CONF_BACKUP_PASSWORD]),)
-                if username else ()
-            )
-            async with async_get_clientsession(hass).get(
-                url, timeout=ClientTimeout(total=30), allow_redirects=False,
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, host: str, port: int) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.directory = Path(hass.config.path("espcontrol_backups", entry.entry_id))
+        self.url = f"{webserver_url(host, port)}/api/v1/backup"
+        self.signal = f"espcontrol_backup_{entry.entry_id}"
+        self.last_backup: datetime | None = None
+        self._lock = asyncio.Lock()
+
+    def _latest_timestamp(self) -> datetime | None:
+        dated = sorted(self.directory.glob("[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].json"))
+        for path in reversed(dated):
+            try:
+                return datetime.fromtimestamp(path.stat().st_mtime, UTC).replace(microsecond=0)
+            except FileNotFoundError:
+                continue
+        return None
+
+    async def async_refresh(self) -> None:
+        """Read recorded time from the most recent successful file on disk."""
+        async with self._lock:
+            await self._async_refresh()
+
+    async def _async_refresh(self) -> None:
+        self.last_backup = await self.hass.async_add_executor_job(self._latest_timestamp)
+        async_dispatcher_send(self.hass, self.signal)
+
+    async def async_snapshot(self, *, force: bool = False) -> dict | None:
+        """Download and validate a snapshot before atomically replacing today's file."""
+        async with self._lock:
+            path = self.directory / f"{dt_util.now().date().isoformat()}.json"
+            if not force and await self.hass.async_add_executor_job(path.is_file):
+                return None
+            username = self.entry.options.get(CONF_BACKUP_USERNAME)
+            password = self.entry.options.get(CONF_BACKUP_PASSWORD)
+            middleware = (DigestAuthMiddleware(username, password),) if username and password else ()
+            async with async_get_clientsession(self.hass).get(
+                self.url, timeout=ClientTimeout(total=30), allow_redirects=False,
                 middlewares=middleware,
             ) as response:
                 if response.status != 200:
@@ -95,17 +121,41 @@ def start_daily_backups(hass: HomeAssistant, entry: ConfigEntry, host: str, port
                     if len(content) + len(chunk) > MAX_EXPORT_BYTES:
                         raise ExportError("Panel export exceeds size limit")
                     content.extend(chunk)
-            await hass.async_add_executor_job(_save_export, path, content, mac_from_entry(entry))
-        except (ClientError, TimeoutError, OSError, ValueError, RecursionError, WriteError) as err:
-            # Parser and client exceptions can include private response or request data.
-            reason = str(err) if isinstance(err, ExportError) else type(err).__name__
-            _LOGGER.warning("Daily backup for %s failed (%s). Will retry in an hour", entry.title, reason)
+            saved = await self.hass.async_add_executor_job(
+                _save_export, path, content, mac_from_entry(self.entry),
+            )
+            await self._async_refresh()
+            return saved
 
     @callback
-    def schedule(_now: datetime | None = None) -> None:
-        nonlocal task
-        if task is None or task.done():
-            task = entry.async_create_background_task(hass, run(), "EspControl daily backup")
+    def async_schedule_daily(self) -> None:
+        """Try now and hourly until today's snapshot exists."""
+        task: asyncio.Task | None = None
 
-    entry.async_on_unload(async_track_time_interval(hass, schedule, timedelta(hours=1)))
-    schedule()
+        async def run() -> None:
+            try:
+                await self.async_snapshot()
+            except BACKUP_ERRORS as err:
+                _LOGGER.warning(
+                    "Daily backup for %s failed (%s). Will retry in an hour",
+                    self.entry.title, backup_error_reason(err),
+                )
+
+        @callback
+        def schedule(_now: datetime | None = None) -> None:
+            nonlocal task
+            if task is None or task.done():
+                task = self.entry.async_create_background_task(
+                    self.hass, run(), "EspControl daily backup",
+                )
+
+        self.entry.async_on_unload(async_track_time_interval(self.hass, schedule, timedelta(hours=1)))
+        schedule()
+
+
+BACKUP_ERRORS = (ClientError, TimeoutError, OSError, ValueError, RecursionError, WriteError)
+
+
+def backup_error_reason(err: Exception) -> str:
+    """Keep raw request and configuration text out of error messages."""
+    return str(err) if isinstance(err, ExportError) else type(err).__name__
