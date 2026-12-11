@@ -2,14 +2,30 @@ name: Validate HACS
 
 on:
   push:
+    # The release workflow calls these checks on pushes to main.
+    branches-ignore: [main]
+    tags: ['**']
   pull_request:
   schedule:
     - cron: "0 0 * * *"
+  workflow_call:
   workflow_dispatch:
 
 permissions: {}
 
 jobs:
+  hassfest:
+    name: Hassfest
+    # Hassfest bind-mounts the checkout from the Docker host.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: home-assistant/actions/hassfest@master
+
   validate-hacs:
     # The self-hosted runner must have Docker available because hacs/action is a container action.
     runs-on: [self-hosted, linux]
@@ -18,6 +34,3 @@ jobs:
         uses: hacs/action@main
         with:
           category: integration
-          # The project uses PolyForm Noncommercial, which GitHub does not
-          # expose as a recognized repository license to the HACS validator.
-          ignore: license

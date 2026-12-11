@@ -110,8 +110,8 @@ Firmware vendors the generated files and fixtures from an exact integration comm
 its contract check rejects edits to the vendored files.
 
 Each push to `main`, including a merged pull request, publishes a GitHub release
-after both Home Assistant compatibility checks pass. The **Release verified
-integration** workflow takes the major and minor version from the integration
+after Hassfest, HACS validation, and both Home Assistant compatibility checks pass.
+The **Release verified integration** workflow takes the major and minor version from the integration
 manifest and uses its run number as the patch version. For example, run 42 with
 manifest version `0.2.0` produces tag `0.2.42`. HACS installs the attached
 `espcontrol-integration.zip`, whose manifest contains that same version.

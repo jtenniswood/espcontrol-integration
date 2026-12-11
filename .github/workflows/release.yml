@@ -25,6 +25,10 @@ jobs:
     with:
       source_ref: ${{ github.sha }}
 
+  validation:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/validate-hacs.yml
+
   package:
     name: Build HACS ZIP
     runs-on: [self-hosted, linux]
@@ -66,7 +70,7 @@ jobs:
   publish:
     name: Publish GitHub release
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [compatibility, package]
+    needs: [compatibility, validation, package]
     runs-on: [self-hosted, linux]
     permissions:
       contents: write
