@@ -10,6 +10,17 @@ on:
 permissions: {}
 
 jobs:
+  hassfest:
+    name: Hassfest
+    runs-on: [self-hosted, linux]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: home-assistant/actions/hassfest@master
+
   validate-hacs:
     # The self-hosted runner must have Docker available because hacs/action is a container action.
     runs-on: [self-hosted, linux]
