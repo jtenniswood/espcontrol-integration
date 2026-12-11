@@ -27,6 +27,11 @@ from homeassistant.util import dt as dt_util
 from .const import CONF_DEVICE_ID, DOMAIN
 from .mirror import EspControlMirror, async_setup_mirrors
 
+_MEMORY_BLOCK_NAMES = (
+    " Memory: Heap Largest Block",
+    " Memory: PSRAM Largest Block",
+)
+
 
 def _display_metadata(state: State | None) -> tuple[str | None, str | None]:
     """Only these source attributes affect HA's unit and precision choices."""
@@ -50,10 +55,22 @@ def _parse_timestamp(value: str) -> datetime | None:
 class EspControlSensorMirror(EspControlMirror, SensorEntity):
     """A read-only native sensor copy, including text and timestamp sensors."""
 
+    def _uses_kilobytes(self, source_unit: str | None) -> bool:
+        """Recognize native memory sensors with or without a legacy device prefix."""
+        return (
+            source_unit == UnitOfInformation.BYTES
+            and self._source is not None
+            and (name := self._source.original_name) is not None
+            and f" {name}".endswith(_MEMORY_BLOCK_NAMES)
+        )
+
     @property
     def suggested_display_precision(self) -> int | None:
-        """Show percentages and byte counts as integers without losing history."""
-        if self.native_unit_of_measurement in {PERCENTAGE, UnitOfInformation.BYTES}:
+        """Show percentages and byte-based measurements as whole numbers."""
+        if self.source_attribute(ATTR_UNIT_OF_MEASUREMENT) in {
+            PERCENTAGE,
+            UnitOfInformation.BYTES,
+        }:
             return 0
         return None
 
@@ -78,14 +95,16 @@ class EspControlSensorMirror(EspControlMirror, SensorEntity):
             return _parse_timestamp(state.state)
         if device_class == SensorDeviceClass.DATE:
             return dt_util.parse_date(state.state)
+        if self._uses_kilobytes(state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)):
+            return float(state.state) / 1000
         # HA exposes the source's display value in its display unit. Leave
         # numeric conversion to SensorEntity so text sensors keep their text.
         return state.state
 
     @property
     def native_unit_of_measurement(self) -> str | None:
-        state = self._state()
-        return state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if state else None
+        unit = self.source_attribute(ATTR_UNIT_OF_MEASUREMENT)
+        return UnitOfInformation.KILOBYTES if self._uses_kilobytes(unit) else unit
 
     @property
     def device_class(self) -> SensorDeviceClass | None:
