@@ -12,7 +12,8 @@ permissions: {}
 jobs:
   hassfest:
     name: Hassfest
-    runs-on: [self-hosted, linux]
+    # Hassfest bind-mounts the checkout from the Docker host.
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
