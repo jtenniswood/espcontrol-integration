@@ -2,9 +2,13 @@ name: Validate HACS
 
 on:
   push:
+    # The release workflow calls these checks on pushes to main.
+    branches-ignore: [main]
+    tags: ['**']
   pull_request:
   schedule:
     - cron: "0 0 * * *"
+  workflow_call:
   workflow_dispatch:
 
 permissions: {}
@@ -30,6 +34,3 @@ jobs:
         uses: hacs/action@main
         with:
           category: integration
-          # The project uses PolyForm Noncommercial, which GitHub does not
-          # expose as a recognized repository license to the HACS validator.
-          ignore: license
