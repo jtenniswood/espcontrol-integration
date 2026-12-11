@@ -206,16 +206,23 @@ async def test_device_page_names_and_existing_mirror_identity(hass, panel, moder
 
 
 @pytest.mark.parametrize(
-    ("unit", "value", "display"),
+    ("name", "unit", "value", "mirror_unit", "mirror_value", "display"),
     [
-        ("%", "30.5074863433838", "31"),
-        ("B", "31744.0", "31744"),
+        ("Memory: Heap Free", "%", "30.507", "%", 30.507, "31"),
+        ("Other Byte Sensor", "B", "31744.0", "B", 31744, "31744"),
+        ("Memory: Heap Largest Block", "B", "233472", "kB", 233.472, "233"),
+        (
+            "P4 4inch Memory: PSRAM Largest Block", "B", "23592960", "kB", 23592.96,
+            "23593",
+        ),
     ],
 )
 async def test_whole_number_display_preserves_measurements(
-    hass, panel, unit, value, display
+    hass, panel, name, unit, value, mirror_unit, mirror_value, display
 ):
-    source = add_source(hass, add_native(hass))
+    source = add_source(hass, add_native(hass), name=name)
+    registry = er.async_get(hass)
+    registry.async_update_entity(source.entity_id, name="Renamed source")
     # Metadata can arrive after the copy is initially created.
     assert await hass.config_entries.async_setup(panel.entry_id)
     await hass.async_block_till_done()
@@ -223,9 +230,11 @@ async def test_whole_number_display_preserves_measurements(
     await hass.async_block_till_done()
     mirror_id = copy_id(hass, panel, source)
     state = hass.states.get(mirror_id)
-    assert float(state.state) == float(value)
+    assert state.attributes["unit_of_measurement"] == mirror_unit
+    assert float(state.state) == mirror_value
     assert async_rounded_state(hass, mirror_id, state) == display
-    registry = er.async_get(hass)
+    assert hass.states.get(source.entity_id).state == value
+    assert hass.states.get(source.entity_id).attributes["unit_of_measurement"] == unit
     assert (
         registry.async_get(mirror_id).options["sensor"]["suggested_display_precision"]
         == 0
@@ -233,7 +242,7 @@ async def test_whole_number_display_preserves_measurements(
     # Respect an explicit user override of the automatic display precision.
     registry.async_update_entity_options(mirror_id, "sensor", {"display_precision": 2})
     await hass.async_block_till_done()
-    assert async_rounded_state(hass, mirror_id, state) == f"{float(value):.2f}"
+    assert async_rounded_state(hass, mirror_id, state) == f"{mirror_value:.2f}"
 
 
 @pytest.mark.parametrize(
